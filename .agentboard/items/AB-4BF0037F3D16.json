@@ -1,7 +1,7 @@
 {
   "version": "1.3.0",
   "id": "AB-4BF0037F3D16",
-  "revision": 20,
+  "revision": 22,
   "title": "Configurable board and feature columns",
   "status": "in-progress",
   "priority": "high",
@@ -13,32 +13,32 @@
   "acceptanceCriteria": [
     {
       "text": "Bump board.json to 1.3.0 with per-column collapsible (boolean) and wipLimit (positive integer >= 1 or null) on both columns and featureColumns; upgrade-on-read in CLI, bridge, and board.html direct mode preserves current defaults (board backlog/done collapsible: true, all others false, wipLimit: null).",
-      "done": false
+      "done": true
     },
     {
       "text": "Hand-edited board.json 1.3.0 allows omitting collapsible (defaults to false) and wipLimit (defaults to null) while strictly rejecting unknown keys and invalid values; init and upgrade-on-read write canonical 4-key column objects.",
-      "done": false
+      "done": true
     },
     {
       "text": "Soft/advisory WIP limits count non-archived cards/features per column regardless of UI filters; CLI writes emit a stderr warning (not an error, suppressed by --quiet) when a column exceeds wipLimit without changing stdout JSON or exit code.",
-      "done": false
+      "done": true
     },
     {
       "text": "Web UI renders configured column order, per-column desktop collapsibility for both board and feature columns (in-memory state until reload; narrow screens stay collapsible for all columns), and WIP limit counts plus accessible over-limit warnings (including when collapsed).",
-      "done": false
+      "done": true
     },
     {
       "text": "Read-only CLI validate [--file PATH] [--strict] returns {valid, errors, warnings}, catches removed in-use columns across all active and archived cards/features (listing all affected IDs), removed fields in use, and corrupt files (exit 1), and warns on 1-column lists, over-WIP columns, missing needs-grilling, and (--file) terminal/first column changes (exit 0, or exit 1 with --strict).",
-      "done": false
+      "done": true
     },
     {
       "text": "Keep positional and optional-ID special column roles (first=default, last=terminal/done, optional needs-grilling and in-progress/active); document contract, update format snapshots, refresh vendored skill, dogfood locally, and pass full bun test including Chrome UI tests.",
-      "done": false
+      "done": true
     }
   ],
   "notes": "",
   "createdAt": "2026-12-01T15:07:32.775Z",
-  "updatedAt": "2026-12-01T23:51:59.567Z",
+  "updatedAt": "2026-12-01T23:55:55.578Z",
   "archived": false,
   "feature": null,
   "thread": [
@@ -194,6 +194,15 @@
       "replyTo": null,
       "createdAt": "2026-12-01T23:51:59.567Z",
       "updatedAt": "2026-12-01T23:51:59.567Z"
+    },
+    {
+      "id": "TH-9CAE0951E9B1",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Terra round 2 confirmed the feature-editor collapsed-destination fix holds without regressions. Pushed back on Terra round 2's two newly raised items: (1) rejecting unknown column keys matches README strict-reader contract, pre-existing direct-mode validation, and Q5 (TH-2918E86C6DDF); (2) scoping WIP stderr warnings to column-entering writes (create/move/restore/auto-feature) rather than metadata edits (--title/--notes/claim) avoids noisy stderr spam (clarified explicitly in README). Full bun test on 8e3a32c passed: 335 pass, 0 fail (5,322 assertions across 24 files). Opening PR against main.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:55:55.578Z",
+      "updatedAt": "2026-12-01T23:55:55.578Z"
     }
   ],
   "fields": {},
