@@ -122,7 +122,10 @@ function validateColumns(columns: unknown, what: string): Column[] {
   for (const column of columns) {
     if (!isObject(column)) throw new BoardError(`Invalid ${label}`);
     const unknown = Object.keys(column).filter(key => !(COLUMN_KEYS as readonly string[]).includes(key));
-    if (unknown.length) throw new BoardError(`Unknown keys in ${label}: ${unknown.sort().join(', ')}`);
+    if (unknown.length) {
+      const target = typeof column.id === 'string' && column.id ? `${label} "${column.id}"` : label;
+      throw new BoardError(`Unknown keys in ${target}: ${unknown.sort().join(', ')}`);
+    }
     if (typeof column.id !== 'string' || !SLUG_RE.test(column.id)
       || typeof column.name !== 'string' || !column.name.trim()) {
       throw new BoardError(`Invalid ${label}`);
@@ -288,12 +291,12 @@ export function hashItem(root: string, id: string): string {
 
 const allowed = new Set<string>(WRITABLE);
 
-export function create(root: string, values: Changes): Item {
-  return withLock(root, () => createUnlocked(root, values));
+export function create(root: string, values: Changes, opts: { warnings?: string[] } = {}): Item {
+  return withLock(root, () => createUnlocked(root, values, opts));
 }
 
 /** Create a card while the caller holds the board lock. */
-export function createUnlocked(root: string, values: Changes): Item {
+export function createUnlocked(root: string, values: Changes, opts: { warnings?: string[] } = {}): Item {
   const extra = Object.keys(values as any).filter(k => !allowed.has(k)).sort();
   if (extra.length) throw new BoardError('Unknown item fields: ' + extra.join(', '));
   const c = config(root);
@@ -314,6 +317,12 @@ export function createUnlocked(root: string, values: Changes): Item {
   const updates = x.archived ? [] : planFeatures(root, c, null, x);
   atomicWrite(p, x);
   writeFeatureUpdates(root, x.id, updates);
+  if (opts.warnings) {
+    collectWipWarnings(root, c, {
+      cardColumn: x.archived ? null : x.status,
+      featureColumns: updates.map(feature => feature.status),
+    }, opts.warnings);
+  }
   return x;
 }
 
@@ -339,7 +348,54 @@ function checkDependencies(root: string, item: Item, previous: string[]): void {
   }
 }
 
-type WriteOptions = { expectedHash?: string | null };
+type WriteOptions = { expectedHash?: string | null; warnings?: string[] };
+
+/**
+ * Counts active non-archived cards or features inside the caller's board lock to emit advisory WIP
+ * warnings. Reads only the relevant directory and ignores corrupt unrelated files so a warning
+ * check never masks a completed write.
+ */
+function collectWipWarnings(
+  root: string,
+  cfg: Board,
+  touched: { cardColumn?: string | null; featureColumns?: string[] },
+  out: string[],
+): void {
+  if (touched.cardColumn) {
+    const column = cfg.columns.find(candidate => candidate.id === touched.cardColumn);
+    if (column && column.wipLimit !== null) {
+      const count = countActiveInDir(join(root, '.agentboard', 'items'), ID_RE, column.id);
+      if (count > column.wipLimit) {
+        out.push(`Warning: column "${column.id}" has ${count} active cards (WIP limit ${column.wipLimit})`);
+      }
+    }
+  }
+  const featureStatuses = [...new Set(touched.featureColumns ?? [])];
+  for (const status of featureStatuses) {
+    const column = cfg.featureColumns.find(candidate => candidate.id === status);
+    if (!column || column.wipLimit === null) continue;
+    const count = countActiveInDir(join(root, '.agentboard', 'features'), FEATURE_ID_RE, column.id);
+    if (count > column.wipLimit) {
+      out.push(`Warning: feature column "${column.id}" has ${count} active features (WIP limit ${column.wipLimit})`);
+    }
+  }
+}
+
+function countActiveInDir(dir: string, idPattern: RegExp, status: string): number {
+  if (!existsSync(dir)) return 0;
+  let count = 0;
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return 0; }
+  for (const name of names) {
+    if (name.startsWith('.tmp-') || !name.endsWith('.json')) continue;
+    if (!idPattern.test(name.slice(0, -5))) continue;
+    try {
+      const raw = readJson(join(dir, name));
+      if (isObject(raw) && raw.archived === false && raw.status === status) count++;
+    } catch { /* ignore unreadable unrelated files */ }
+  }
+  return count;
+}
 
 /**
  * The one write path for existing items: under the lock, reads (upgrading if needed), checks the
@@ -369,6 +425,13 @@ function mutate(root: string, id: string, revision: number | null, opts: WriteOp
       if (syncIssues) syncWorkItem(root, before, x, c.columns[c.columns.length - 1].id);
     } catch (error) {
       throw new IssueSyncError(id, error instanceof Error ? error.message : String(error));
+    }
+    if (opts.warnings) {
+      const enteredCardCol = !x.archived && (before.status !== x.status || before.archived) ? x.status : null;
+      collectWipWarnings(root, c, {
+        cardColumn: enteredCardCol,
+        featureColumns: updates.map(feature => feature.status),
+      }, opts.warnings);
     }
     return x;
   });
@@ -613,7 +676,7 @@ function checkFeatureLink(root: string, id: unknown, cfg: Board): void {
   if (getFeature(root, id, cfg).archived) throw new BoardError(`Feature ${id} is archived`);
 }
 
-export function createFeature(root: string, values: FeatureChanges): Feature {
+export function createFeature(root: string, values: FeatureChanges, opts: { warnings?: string[] } = {}): Feature {
   if (!isObject(values) || Object.keys(values).some(key => !['title', 'status', 'description'].includes(key))) {
     throw new BoardError('Invalid feature fields');
   }
@@ -632,6 +695,9 @@ export function createFeature(root: string, values: FeatureChanges): Feature {
     Object.assign(feature, values);
     validateFeature(feature, cfg);
     atomicWrite(featurePath(root, id), feature);
+    if (opts.warnings && !feature.archived) {
+      collectWipWarnings(root, cfg, { featureColumns: [feature.status] }, opts.warnings);
+    }
     return feature;
   });
 }
@@ -645,11 +711,16 @@ export function updateFeature(root: string, id: string, revision: number | null,
     const feature = getFeature(root, id, cfg);
     if (opts.expectedHash != null && hashFeature(root, id) !== opts.expectedHash) throw new Conflict('Feature file changed since it was read');
     if (revision !== null && (!isInt(revision) || revision !== feature.revision)) throw new Conflict(`Revision mismatch; current revision is ${feature.revision}`);
+    const beforeStatus = feature.status;
+    const beforeArchived = feature.archived;
     Object.assign(feature, changes);
     feature.revision++;
     feature.updatedAt = now();
     validateFeature(feature, cfg);
     atomicWrite(featurePath(root, id), feature);
+    if (opts.warnings && !feature.archived && (beforeStatus !== feature.status || beforeArchived)) {
+      collectWipWarnings(root, cfg, { featureColumns: [feature.status] }, opts.warnings);
+    }
     return feature;
   });
 }

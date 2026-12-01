@@ -211,7 +211,7 @@ Special column roles are positional or optional by ID:
 
 Only edit `board.json` while no writers are running, and never remove a column that is still referenced by any card or feature (active or archived). Use the read-only `validate [--file PATH] [--strict]` command to check the board before or after editing:
 
-- Without `--file`, `validate` checks the current `.agentboard/board.json`, all cards, features, and issues without modifying or upgrading any file on disk.
+- Without `--file`, `validate` checks the current `.agentboard/board.json`, all cards, features, and issues without taking the board lock, creating `.agentboard.lock`, or modifying/upgrading any file on disk (optional `graph-settings.json` remains non-blocking and is checked by `graph-settings`).
 - With `--file PATH`, `validate` checks a candidate `board.json` against the existing cards and features before overwriting `.agentboard/board.json`, and also compares positional roles against the current `board.json`.
 - Output is JSON `{ valid, errors, warnings }`. Exit code is `0` when `errors` is empty (and `warnings` is empty if `--strict` is passed), and `1` otherwise.
 - **Errors**: malformed JSON, unsupported/newer version, unknown keys, invalid column definitions, any active or archived card or feature referencing a missing column (listing all affected IDs), removed custom fields still in use, or corrupt item/feature/issue files.

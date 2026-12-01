@@ -13,7 +13,7 @@ import { buildFieldChange, buildFieldFilter, hasValue } from './lib/fields';
 import { BoardError, Conflict, type Changes, type Entry, type Item, type FeatureChanges } from './lib/types';
 import { NEEDS_GRILLING } from './lib/versions';
 import { readGraphSettings, saveGraphSettings } from './lib/graph-settings';
-import { validateBoardConfig, wipWarnings } from './lib/validate';
+import { validateBoardFiles } from './lib/validate';
 
 export function formatJson(value: unknown, indent?: number): string {
   if (indent !== undefined) return JSON.stringify(value, null, indent);
@@ -139,7 +139,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
 
   const args = parsed.args;
   let code = 0;
-  let warnings: string[] = [];
+  const warnings = args.quiet ? undefined : [];
   try {
     let result: unknown;
     let text: string | null = null;
@@ -167,17 +167,9 @@ export function main(argv: string[], io: Io = consoleIo): number {
         case 'issue-evidence':
           result = issues.addEvidence(root, args.id, args.revision, args.body);
           break;
-        case 'issue-promote': {
-          const promoted = issues.promoteIssue(root, args.id, args.revision, args.workItem);
-          result = promoted;
-          if (!args.quiet && !args.workItem && promoted.workItem) {
-            try {
-              const card = store.get(root, promoted.workItem, undefined, { persist: false });
-              warnings = wipWarnings(root, { cardColumn: card.archived ? null : card.status });
-            } catch { /* advisory warning only */ }
-          }
+        case 'issue-promote':
+          result = issues.promoteIssue(root, args.id, args.revision, args.workItem, { warnings });
           break;
-        }
         case 'issue-edit': {
           const changes: issues.IssueChanges = {};
           const fields = ['title', 'status', 'observed', 'expected', 'reproduction',
@@ -257,14 +249,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.criterion?.length) values.acceptanceCriteria = args.criterion.map(text => ({ text, done: false }));
           const change = buildFieldChange(store.config(root).fields, args.field, null);
           if (change) values.fields = change.set;
-          const created = store.create(root, values);
-          result = created;
-          if (!args.quiet) {
-            warnings = wipWarnings(root, {
-              cardColumn: created.archived ? null : created.status,
-              featureIds: created.feature ? [created.feature] : [],
-            });
-          }
+          result = store.create(root, values, { warnings });
           break;
         }
         case 'edit': {
@@ -285,29 +270,14 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.labelsJson !== null) changes.labels = JSON.parse(args.labelsJson);
           if (args.criteriaJson !== null) changes.acceptanceCriteria = JSON.parse(args.criteriaJson);
           const fieldChange = buildFieldChange(store.config(root).fields, args.field, args.clearField);
-          const trackWip = !args.quiet && (args.status !== null || args.unarchive || args.archive || args.feature !== null || args.clearFeature);
-          let beforeFeature: string | null = null;
-          if (trackWip) {
-            try { beforeFeature = store.get(root, args.id, undefined, { persist: false }).feature; } catch { /* ignore */ }
-          }
-          const updated = store.update(root, args.id, args.revision, changes, { fieldChange });
-          result = updated;
-          if (trackWip) {
-            const featureIds = [beforeFeature, updated.feature].filter((id): id is string => !!id);
-            warnings = wipWarnings(root, {
-              cardColumn: !updated.archived && (args.status !== null || args.unarchive) ? updated.status : null,
-              featureIds,
-            });
-          }
+          result = store.update(root, args.id, args.revision, changes, { fieldChange, warnings });
           break;
         }
         case 'feature-create': {
           const values: FeatureChanges = { title: args.title };
           if (args.status !== null) values.status = args.status;
           if (args.description !== null) values.description = args.description;
-          const created = store.createFeature(root, values);
-          result = created;
-          if (!args.quiet) warnings = wipWarnings(root, { featureColumn: created.archived ? null : created.status });
+          result = store.createFeature(root, values, { warnings });
           break;
         }
         case 'feature-edit': {
@@ -317,19 +287,12 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.status !== null) changes.status = args.status;
           if (args.description !== null) changes.description = args.description;
           if (args.archive || args.unarchive) changes.archived = args.archive;
-          const updated = store.updateFeature(root, args.id, args.revision, changes);
-          result = updated;
-          if (!args.quiet && (args.status !== null || args.unarchive)) {
-            warnings = wipWarnings(root, { featureColumn: updated.archived ? null : updated.status });
-          }
+          result = store.updateFeature(root, args.id, args.revision, changes, { warnings });
           break;
         }
-        case 'feature-move': {
-          const moved = store.updateFeature(root, args.id, args.revision, { status: args.status });
-          result = moved;
-          if (!args.quiet) warnings = wipWarnings(root, { featureColumn: moved.archived ? null : moved.status });
+        case 'feature-move':
+          result = store.updateFeature(root, args.id, args.revision, { status: args.status }, { warnings });
           break;
-        }
         case 'feature-show': {
           const snap = store.snapshot(root);
           const feature = store.getFeature(root, args.id, snap.config);
@@ -349,17 +312,9 @@ export function main(argv: string[], io: Io = consoleIo): number {
           };
           break;
         }
-        case 'move': {
-          const moved = store.update(root, args.id, args.revision, { status: args.status });
-          result = moved;
-          if (!args.quiet) {
-            warnings = wipWarnings(root, {
-              cardColumn: moved.archived ? null : moved.status,
-              featureIds: moved.feature ? [moved.feature] : [],
-            });
-          }
+        case 'move':
+          result = store.update(root, args.id, args.revision, { status: args.status }, { warnings });
           break;
-        }
         case 'claim':
           result = store.update(root, args.id, args.revision, { assignee: args.assignee }, { claim: true });
           break;
@@ -395,7 +350,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           break;
         }
         case 'validate': {
-          const report = withLock(root, () => validateBoardConfig(root, { file: args.file }));
+          const report = validateBoardFiles(root, { file: args.file });
           result = report;
           if (!report.valid || (args.strict && report.warnings.length > 0)) code = 1;
           break;
@@ -406,7 +361,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
       }
     }
     io.out(text ?? formatJson(result, args.json ? undefined : 2));
-    for (const warning of warnings) io.err(warning);
+    for (const warning of warnings ?? []) io.err(warning);
   } catch (error) {
     io.err(`Error: ${error instanceof Error ? error.message : String(error)}`);
     code = error instanceof Conflict ? 2 : 1;
@@ -447,7 +402,7 @@ if (import.meta.main) {
       process.exit(0);
     } catch (error) { console.error(`Update failed: ${error instanceof Error ? error.message : String(error)}`); process.exit(1); }
   }
-  if (parsed.kind === 'ok' && !noUpdate && !parsed.args.quiet && skill.endsWith(join('.agents', 'skills', 'agentboard'))) {
+  if (parsed.kind === 'ok' && !noUpdate && !parsed.args.quiet && parsed.args.cmd !== 'validate' && skill.endsWith(join('.agents', 'skills', 'agentboard'))) {
     const notice = await updateNotice(skill);
     if (notice) console.error(notice);
   }

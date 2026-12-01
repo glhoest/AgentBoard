@@ -1,7 +1,7 @@
 {
   "version": "1.3.0",
   "id": "AB-4BF0037F3D16",
-  "revision": 18,
+  "revision": 19,
   "title": "Configurable board and feature columns",
   "status": "in-progress",
   "priority": "high",
@@ -38,7 +38,7 @@
   ],
   "notes": "",
   "createdAt": "2026-12-01T15:07:32.775Z",
-  "updatedAt": "2026-12-01T23:28:44.203Z",
+  "updatedAt": "2026-12-01T23:45:53.259Z",
   "archived": false,
   "feature": null,
   "thread": [
@@ -176,6 +176,15 @@
       "replyTo": null,
       "createdAt": "2026-12-01T23:28:44.203Z",
       "updatedAt": "2026-12-01T23:28:44.203Z"
+    },
+    {
+      "id": "TH-36BFEB00619A",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Triaged Sol + Opus code reviews and Sonnet UX QA. Fixed all valid material findings: (1) direct-mode 1.2.0->1.3.0 canonical top-level key order byte-parity with CLI; (2) shared quickPatch/featureWrite merged WIP toast (including quick Restore, no stacked toasts); (3) validate is strictly read-only without lock creation or update-check cache writes and handles damaged/non-directory board subdirs in JSON errors; (4) WIP warnings computed inside the mutation lock, isolated from corrupt unrelated features, and emitted only for features whose status actually changed; (5) extracted formatColumnCount helper in board.html and deduplicated validate.ts with union ValidationCode and renamed validateBoardFiles; (6) restored keyboard focus to collapsed column toggle + live announcement on moves into collapsed columns; (7) prevented long column names from overflowing mobile select.move and enforced 44x44px mobile tap targets + collapsed mobile min-height:0. Pushed back on Opus nits: kept feature-column positional role warnings on --file, feature drag-over drop-ok feedback for collapsed targets, non-blocking graph-settings contract, and docs/column-screenshots for PR review. Launching full bun test and Terra light re-review.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:45:53.259Z",
+      "updatedAt": "2026-12-01T23:45:53.259Z"
     }
   ],
   "fields": {},

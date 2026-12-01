@@ -2083,13 +2083,61 @@ describe.skipIf(!ready)('board.html (bridge mode)', () => {
       expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('collapsed')`)).toBe(true);
       expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('over-wip')`)).toBe(true);
       await page.click('.col[data-col="in-progress"] .col-toggle');
-      // Moving another card into in-progress succeeds and shows advisory warning toast.
+      // Moving another card into in-progress succeeds and shows merged advisory warning toast.
       await page.eval(`(() => { const s = document.querySelector(${JSON.stringify(cardSel(cTodo.id) + ' select.move')}); s.value = 'in-progress'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
       await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .count').textContent.includes('3/1')`);
       await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (3/1)')`);
+      // Quick Restore of an archived card into an over-WIP column also emits a warning toast.
+      await page.eval(`(() => { const s = document.querySelector('#f-archived'); s.value = 'show'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.waitFor(hasCard('WIP archived'));
+      await page.click(`${cardSel(cArch.id)} [data-fk="${cArch.id}:archive"]`);
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .count').textContent.includes('4/1')`);
+      await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (4/1)')`);
+      await page.eval(`(() => { const s = document.querySelector('#f-archived'); s.value = 'hide'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      // Moving a card via Alt+Right into a collapsed column restores focus to the collapsed column's toggle and announces it.
+      const cKb = cliJson('create', 'Collapsed target move', '--status', 'todo');
+      createdCards.push(cKb.id);
+      await page.waitFor(hasCard('Collapsed target move'));
+      await page.click('.col[data-col="in-progress"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('collapsed')`)).toBe(true);
+      await page.focus(`${cardSel(cKb.id)} .card-title`);
+      await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', altKey:true, bubbles:true, cancelable:true}))`);
+      await page.waitFor(`document.activeElement === document.querySelector('.col[data-col="in-progress"] .col-toggle')`);
+      expect(await page.eval(`document.querySelector('#live').textContent`)).toContain('(column is collapsed)');
+      await page.click('.col[data-col="in-progress"] .col-toggle');
       // Collapse board "done" and verify feature "done" starts expanded independently.
       await page.click('.col[data-col="done"] .col-toggle');
       expect(await page.eval(`document.querySelector('.col[data-col="done"]').classList.contains('collapsed')`)).toBe(true);
+
+      // Mobile 390px: long column names keep select.move inside the card and tap targets >= 44px.
+      const longCfg = {
+        ...custom,
+        columns: custom.columns.map((col: Json) => col.id === 'in-progress'
+          ? { ...col, name: 'In progress with a very long configurable column name that should not overflow' } : col),
+      };
+      writeFileSync(boardPath, JSON.stringify(longCfg, null, 2) + '\n');
+      await page.goto(base + '/?config-cols-mobile#token=' + token);
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .name')?.textContent.includes('very long configurable')`);
+      await page.resize(390, 844, true);
+      await Bun.sleep(200);
+      const mobileFit = await page.eval<Json>(`(() => {
+        const card = document.querySelector(${JSON.stringify(cardSel(c1.id))});
+        const sel = card.querySelector('select.move');
+        const cr = card.getBoundingClientRect(), sr = sel.getBoundingClientRect();
+        const toggle = document.querySelector('.col[data-col="in-progress"] .col-toggle').getBoundingClientRect();
+        const addBtn = document.querySelector('.col[data-col="in-progress"] .col-head .btn').getBoundingClientRect();
+        return {
+          selectFits: sr.right <= cr.right + 1 && sr.left >= cr.left - 1,
+          noOverflow: document.documentElement.scrollWidth <= innerWidth,
+          toggleOk: toggle.width >= 44 && toggle.height >= 44,
+          addBtnOk: addBtn.width >= 44 && addBtn.height >= 44,
+        };
+      })()`);
+      expect(mobileFit).toEqual({ selectFits: true, noOverflow: true, toggleOk: true, addBtnOk: true });
+      await page.resize(1400, 900);
+      await page.goto(base + '/?config-cols-feat#token=' + token);
+      await page.waitFor(hasCard('WIP active 2'));
+      await page.click('.col[data-col="done"] .col-toggle');
 
       // Features view: configurable collapsibility and soft WIP limits (archived excluded).
       await page.click('#view-features');
@@ -2701,7 +2749,7 @@ describe.skipIf(!ready)('board.html (direct file mode)', () => {
     expect(upgraded[card.id + '.json']).toBe(readFileSync(join(reference, '.agentboard/items', card.id + '.json'), 'utf8'));
   });
 
-  test('configurable columns: direct mode accepts hand-edited 1.3.0 omitted defaults without rewriting board.json', async () => {
+  test('configurable columns: direct mode accepts hand-edited 1.3.0 omitted defaults without rewriting board.json and upgrades non-canonical 1.2.0 to exact CLI bytes', async () => {
     const handBoard = JSON.stringify({
       version: '1.3.0',
       name: 'hand',
@@ -2722,6 +2770,26 @@ describe.skipIf(!ready)('board.html (direct file mode)', () => {
     expect(await p.eval(`getComputedStyle(document.querySelector('.col[data-col="doing"] .col-toggle')).display`)).not.toBe('none');
     const diskBoard = await p.eval(`(async () => { const ab = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('proj')).getDirectoryHandle('.agentboard'); return (await (await ab.getFileHandle('board.json')).getFile()).text(); })()`);
     expect(diskBoard).toBe(handBoard);
+
+    // Non-canonical key order (fields before name) in 1.2.0 upgrades to byte-identical CLI output.
+    const reordered120 = JSON.stringify({
+      fields: [],
+      featureColumns: [{ id: 'planned', name: 'Planned' }, { id: 'done', name: 'Done' }],
+      columns: [{ id: 'backlog', name: 'Backlog' }, { id: 'doing', name: 'Doing' }, { id: 'done', name: 'Done' }],
+      name: 'reordered',
+      version: '1.2.0',
+    }, null, 2) + '\n';
+    const refDir = join(tmpRoot, 'direct-reordered-120-ref');
+    mkdirSync(join(refDir, '.agentboard/items'), { recursive: true });
+    writeFileSync(join(refDir, '.agentboard/board.json'), reordered120);
+    writeFileSync(join(refDir, '.agentboard/items', cardName), JSON.stringify(card, null, 2) + '\n');
+    expect(Bun.spawnSync([...CLI!, '--root', refDir, 'list', '--all']).exitCode).toBe(0);
+    const p2 = await chrome.newPage();
+    await p2.send('Page.addScriptToEvaluateOnNewDocument', { source: picker({ 'board.json': reordered120, [cardName]: JSON.stringify(card, null, 2) + '\n' }) });
+    await p2.goto(base + '/'); await p2.eval(`document.querySelector('.direct-box').open = true`); await p2.click('#pick-folder');
+    await p2.waitFor(`document.querySelector('#conn').dataset.state === 'ok'`, 10000);
+    const upgradedBoard = await p2.eval(`(async () => { const ab = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('proj')).getDirectoryHandle('.agentboard'); return (await (await ab.getFileHandle('board.json')).getFile()).text(); })()`);
+    expect(upgradedBoard).toBe(readFileSync(join(refDir, '.agentboard/board.json'), 'utf8'));
   });
 
   test('custom fields: direct mode edits values and writes bytes the CLI accepts', async () => {

@@ -103,7 +103,9 @@ function boardTo120(value: Json): Json {
 function upgradeColumnTo130(column: unknown, allowDefaultCollapsible: boolean): unknown {
   if (!column || typeof column !== 'object' || Array.isArray(column)) return column;
   const raw = column as Json;
-  if ('collapsible' in raw || 'wipLimit' in raw) throw new BoardError('Invalid column');
+  if ('collapsible' in raw || 'wipLimit' in raw) {
+    throw new BoardError('Invalid column: board.json 1.2.0 column cannot contain 1.3.0 keys');
+  }
   const collapsible = allowDefaultCollapsible && typeof raw.id === 'string' && DEFAULT_COLLAPSIBLE_COLUMNS.has(raw.id);
   return { ...raw, collapsible, wipLimit: null };
 }

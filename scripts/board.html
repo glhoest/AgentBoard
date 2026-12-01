@@ -98,9 +98,10 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .col.over-wip{border-color:var(--warn)}
 .col.missing{border:1px dashed var(--bad);background:var(--bad-soft)}
 .col.drop-ok{border-color:var(--accent);background:var(--accent-soft)}
-.col-head{display:flex;align-items:center;gap:6px;padding:10px 10px 6px 12px}
-.col-head h2{font-size:14px;margin:0;flex:1;min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.col-head{display:flex;align-items:flex-start;gap:6px;padding:10px 10px 6px 12px}
+.col-head h2{font-size:14px;margin:0;flex:1;min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:3px}
 .col-head h2 span.name{overflow-wrap:anywhere}
+.col select.move{max-width:100%;min-width:0}
 .count{font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);color:var(--muted);padding:0 8px;border-radius:999px;white-space:nowrap}
 .count.at-wip{border-color:var(--warn);color:var(--warn)}
 .count.over-wip{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
@@ -222,7 +223,9 @@ details.draft-text textarea{width:100%;min-height:120px;font-family:ui-monospace
   .top,.toolbar,#notices,#drafts-strip,.hint{padding-left:12px;padding-right:12px}
   #board{flex-direction:column;overflow-x:visible;padding:4px 12px 20px;align-items:stretch}
   .col,.skeleton{flex:none;width:100%;min-width:0;max-width:none;max-height:none}
-  .col-toggle{display:inline-block}
+  .col.collapsed{min-height:0}
+  .col-toggle{display:inline-block;min-width:44px;min-height:44px}
+  .toast-x{min-width:44px;min-height:44px}
   .col.collapsed .col-body{display:none}
   .col-body{overflow:visible}
   .toolbar select{max-width:100%;min-width:0;flex:1 1 140px}
@@ -231,8 +234,9 @@ details.draft-text textarea{width:100%;min-height:120px;font-family:ui-monospace
   .row3{grid-template-columns:1fr}
   .btn,.move,.assignee{min-height:44px}
   .btn.small{min-height:40px}
+  .col-head .btn{min-width:44px;min-height:44px}
   .card-title{padding:8px 0}
-  .card-actions .move{max-width:none;flex:1 1 120px}
+  .card-actions .move{min-width:0;max-width:100%;width:100%;flex:1 1 120px}
   .x{min-width:44px;min-height:44px}
   .crit-btns button{min-width:40px;min-height:40px}
 }
@@ -739,8 +743,9 @@ async function directBackend(picked) {
     };
     const normCols = normList(cfg.columns), normFeatureCols = normList(cfg.featureColumns);
     validateFieldDefs(cfg.fields);
-    if (old) await write(ab, 'board.json', {...cfg, columns: normCols, featureColumns: normFeatureCols}, false);
-    return {...cfg, columns: normCols, featureColumns: normFeatureCols};
+    const canonical = {version: cfg.version, name: cfg.name, columns: normCols, featureColumns: normFeatureCols, fields: cfg.fields};
+    if (old) await write(ab, 'board.json', canonical, false);
+    return canonical;
   };
   const encode = obj => new TextEncoder().encode(JSON.stringify(obj, null, 2) + '\n');
   const write = async (dir, name, obj, create) => { const w = await (await dir.getFileHandle(name, {create})).createWritable(); await w.write(encode(obj)); await w.close(); };
@@ -1269,6 +1274,47 @@ async function copyText(text) {
 async function createCard(values) { return mutate(() => S.backend.create(values)); }
 function conflictFromError(e) { return e instanceof ApiError && e.kind === 'conflict'; }
 
+function overWipInfo(kind, status) {
+  if (!S.snap || !status) return null;
+  if (kind === 'feature') {
+    const col = S.snap.config.featureColumns.find(c => c.id === status);
+    if (!col || col.wipLimit === null) return null;
+    const count = [...S.snap.features.values()].filter(f => !f.archived && f.status === status).length;
+    return count > col.wipLimit ? {col, count, limit: col.wipLimit} : null;
+  }
+  const col = S.snap.config.columns.find(c => c.id === status);
+  if (!col || col.wipLimit === null) return null;
+  const count = S.snap.list.filter(it => !it.archived && it.status === status).length;
+  return count > col.wipLimit ? {col, count, limit: col.wipLimit} : null;
+}
+function isColumnCollapsedVisually(status) {
+  const body = document.querySelector(`.col[data-col="${status}"] .col-body`);
+  return !!body && getComputedStyle(body).display === 'none';
+}
+function formatColumnCount({shown, active, total, limit, noun, filtered, showSplit}) {
+  const overWip = limit !== null && active > limit;
+  const atWip = limit !== null && active === limit;
+  let text, title, sr;
+  if (limit !== null) {
+    const stateWord = overWip ? ' (over limit)' : atWip ? ' (at limit)' : '';
+    const stateSr = overWip ? ', over WIP limit' : atWip ? ', at WIP limit' : '';
+    if (showSplit && shown !== active) {
+      text = `${shown} · ${active}/${limit}`;
+      title = `${shown} shown · ${active} active of WIP limit ${limit}${stateWord}`;
+      sr = `${shown} shown, ${active} active ${noun} of WIP limit ${limit}${stateSr}`;
+    } else {
+      text = `${active}/${limit}`;
+      title = `${active} active of WIP limit ${limit}${stateWord}`;
+      sr = `${active} of ${limit} active ${noun}${stateSr}`;
+    }
+  } else {
+    text = filtered ? `${shown}/${total}` : String(shown);
+    title = filtered ? `${shown} of ${total} shown` : '';
+    sr = filtered ? `${shown} of ${total} ${noun} shown` : `${shown} ${noun}`;
+  }
+  return {text, title, sr, overWip, atWip, cls: 'count' + (overWip ? ' over-wip' : atWip ? ' at-wip' : '')};
+}
+
 async function quickPatch(id, changes, doneMsg) {
   if (S.writing) { toast('Another save is in progress — try again in a moment.'); return false; }
   const d = S.drafts.get(id);
@@ -1279,9 +1325,20 @@ async function quickPatch(id, changes, doneMsg) {
     const live = S.snap.items.get(id);
     if (!live) throw new ApiError('gone', 'That card no longer exists.');
     if (!live.hash) throw new ApiError('invalid', 'This card has no valid hash yet; wait for the next refresh.');
+    const beforeStatus = live.status, beforeArchived = live.archived;
     await mutate(() => S.backend.patch(id, live.revision, live.hash, changes));
     S.needsFresh = true; await pollFresh();
-    toast(doneMsg, {kind: 'ok'}); announce(doneMsg);
+    const after = S.snap.items.get(id);
+    const targetStatus = after ? after.status : (changes.status || beforeStatus);
+    const enteredColumn = after && !after.archived && (targetStatus !== beforeStatus || beforeArchived);
+    const wip = enteredColumn ? overWipInfo('card', targetStatus) : null;
+    const collapsed = enteredColumn && isColumnCollapsedVisually(targetStatus);
+    if (collapsed) focusFk('toggle-' + targetStatus);
+    const msg = wip
+      ? `${doneMsg.replace(/\.$/, '')} — column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`
+      : doneMsg;
+    toast(msg, {kind: wip ? 'warn' : 'ok'});
+    announce(collapsed ? `${msg.replace(/\.$/, '')} (column is collapsed).` : msg);
     return true;
   } catch (e) {
     if (conflictFromError(e)) { toast(`${id} changed elsewhere, so nothing was changed. The board is refreshing to the current card; review it and try again.`, {kind: 'error'}); S.needsFresh = true; pollFresh().catch(() => {}); }
@@ -1290,30 +1347,14 @@ async function quickPatch(id, changes, doneMsg) {
     return false;
   } finally { S.writing = false; renderBusy(); }
 }
-function warnIfOverWip(kind, status) {
-  if (!S.snap || !status) return;
-  if (kind === 'feature') {
-    const col = S.snap.config.featureColumns.find(c => c.id === status);
-    if (!col || col.wipLimit === null) return;
-    const count = [...S.snap.features.values()].filter(f => !f.archived && f.status === status).length;
-    if (count > col.wipLimit) toast(`Feature column "${col.name}" is over its WIP limit (${count}/${col.wipLimit}).`, {kind: 'warn'});
-    return;
-  }
-  const col = S.snap.config.columns.find(c => c.id === status);
-  if (!col || col.wipLimit === null) return;
-  const count = S.snap.list.filter(it => !it.archived && it.status === status).length;
-  if (count > col.wipLimit) toast(`Column "${col.name}" is over its WIP limit (${count}/${col.wipLimit}).`, {kind: 'warn'});
-}
-async function moveItem(id, status, dragFrom) {
+function moveItem(id, status, dragFrom) {
   const live = S.snap && S.snap.items.get(id);
   if (!live) return toast('That card no longer exists.', {kind: 'error'});
   if (dragFrom && live.status !== dragFrom) return toast(`${id} was moved elsewhere while you were dragging; nothing was changed.`, {kind: 'error'});
   if (live.status === status) return;
   const col = S.snap.config.columns.find(c => c.id === status);
   if (!col) return toast('Cannot move to a column that is not configured.', {kind: 'error'});
-  const ok = await quickPatch(id, {status}, `Moved ${id} to ${col.name}.`);
-  if (ok && !live.archived) warnIfOverWip('card', status);
-  return ok;
+  return quickPatch(id, {status}, `Moved ${id} to ${col.name}.`);
 }
 
 /* ====================================================================
@@ -1911,38 +1952,24 @@ function renderBoard() {
     if (col.missing && !cards.length) continue;
     const collapsed = S.collapsed.has(col.id), real = !col.missing;
     const activeCount = activeByCol.get(col.id) || 0;
-    const limit = col.wipLimit ?? null;
-    const overWip = real && limit !== null && activeCount > limit;
-    const atWip = real && limit !== null && activeCount === limit;
-    const filteredOrArchived = filtersActive() || S.filters.archived !== 'hide';
-    let countText, countTitle, countSr;
-    if (real && limit !== null) {
-      const stateWord = overWip ? ' (over limit)' : atWip ? ' (at limit)' : '';
-      const stateSr = overWip ? ', over WIP limit' : atWip ? ', at WIP limit' : '';
-      if (filteredOrArchived && cards.length !== activeCount) {
-        countText = `${cards.length} · ${activeCount}/${limit}`;
-        countTitle = `${cards.length} shown · ${activeCount} active of WIP limit ${limit}${stateWord}`;
-        countSr = ` shown, ${activeCount} active of WIP limit ${limit}${stateSr}`;
-      } else {
-        countText = `${activeCount}/${limit}`;
-        countTitle = `${activeCount} active of WIP limit ${limit}${stateWord}`;
-        countSr = ` active cards, WIP limit ${limit}${stateSr}`;
-      }
-    } else {
-      countText = filtersActive() ? `${cards.length}/${totalByCol.get(col.id)}` : String(cards.length);
-      countTitle = filtersActive() ? `${cards.length} of ${totalByCol.get(col.id)} shown` : '';
-      countSr = ' cards';
-    }
-    const countClass = 'count' + (overWip ? ' over-wip' : atWip ? ' at-wip' : '');
+    const countInfo = formatColumnCount({
+      shown: cards.length,
+      active: activeCount,
+      total: totalByCol.get(col.id) || 0,
+      limit: real ? (col.wipLimit ?? null) : null,
+      noun: 'cards',
+      filtered: filtersActive(),
+      showSplit: filtersActive() || S.filters.archived !== 'hide',
+    });
     const head = h('div', {class: 'col-head'},
       h('button', {type: 'button', class: 'col-toggle', 'aria-expanded': String(!collapsed), 'data-fk': 'toggle-' + col.id, 'aria-label': (collapsed ? 'Expand ' : 'Collapse ') + col.name, onclick: () => { collapsed ? S.collapsed.delete(col.id) : S.collapsed.add(col.id); renderBoard(); }}, collapsed ? '▸' : '▾'),
-      h('h2', {id: 'h-' + col.id}, col.missing ? h('span', {class: 'badge bad', text: 'Missing column'}) : null, h('span', {class: 'name wrap-any', text: col.name}),
-        h('span', {class: countClass, title: countTitle, text: countText}, h('span', {class: 'sr-only', text: countSr})),
-        overWip ? h('span', {class: 'wip-badge', 'aria-hidden': 'true', text: 'Over WIP'}) : null),
+      h('h2', {id: 'h-' + col.id}, col.missing ? h('span', {class: 'badge bad', text: 'Missing column'}) : null, h('span', {class: 'name wrap-any', title: col.name, text: col.name}),
+        h('span', {class: countInfo.cls, title: countInfo.title}, h('span', {'aria-hidden': 'true', text: countInfo.text}), h('span', {class: 'sr-only', text: countInfo.sr})),
+        countInfo.overWip ? h('span', {class: 'wip-badge', 'aria-hidden': 'true', text: 'Over WIP'}) : null),
       real ? h('button', {type: 'button', class: 'btn small ghost', 'aria-label': 'Add card to ' + col.name, onclick: e => openEditor('new', {status: col.id, returnFocus: null})}, '+') : null);
     const body = h('ul', {class: 'col-body', 'aria-labelledby': 'h-' + col.id}, cards.map(it => cardEl(it, snap)));
     if (!cards.length) body.append(h('li', {class: 'col-empty', text: filtersActive() || S.filters.archived !== 'hide' ? 'No matching cards' : 'No cards'}));
-    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (col.missing ? ' missing' : '') + (overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
+    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (col.missing ? ' missing' : '') + (countInfo.overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
     const sec = h('section', {class: secClass, 'data-col': col.id}, head, body);
     if (col.missing) sec.append(h('p', {class: 'col-empty', text: 'These cards use a status that is not in board.json. Move them to a real column.'}));
     if (real) {
@@ -1992,8 +2019,19 @@ async function featureWrite(action, onError = null) {
 async function moveFeature(feature, status) {
   if (feature.status === status) return;
   const ok = await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {status}));
-  if (ok && !feature.archived) warnIfOverWip('feature', status);
-  return ok;
+  if (!ok) return false;
+  const col = S.snap.config.featureColumns.find(c => c.id === status);
+  const collapsed = isColumnCollapsedVisually(status);
+  if (collapsed) focusFk('feature-toggle-' + status);
+  const wip = !feature.archived ? overWipInfo('feature', status) : null;
+  if (wip) {
+    const msg = `Moved ${feature.id} to ${wip.col.name} — feature column is over its WIP limit (${wip.count}/${wip.limit}).`;
+    toast(msg, {kind: 'warn'});
+    announce(collapsed ? `${msg.replace(/\.$/, '')} (column is collapsed).` : msg);
+  } else if (collapsed && col) {
+    announce(`Moved ${feature.id} to ${col.name} (column is collapsed).`);
+  }
+  return true;
 }
 function issueForm(title, fields, save, onConflict) {
   const dialog = h('dialog', {class:'dlg'});
@@ -2126,28 +2164,15 @@ function renderFeatures(root) {
       return h('li', {}, article);
     }));
     const activeCount = [...snap.features.values()].filter(feature => feature.status === col.id && !feature.archived).length;
-    const limit = col.wipLimit ?? null;
-    const overWip = limit !== null && activeCount > limit;
-    const atWip = limit !== null && activeCount === limit;
-    let countText, countTitle, countSr;
-    if (limit !== null) {
-      const stateWord = overWip ? ' (over limit)' : atWip ? ' (at limit)' : '';
-      const stateSr = overWip ? ', over WIP limit' : atWip ? ', at WIP limit' : '';
-      if (S.showArchivedFeatures && features.length !== activeCount) {
-        countText = `${features.length} · ${activeCount}/${limit}`;
-        countTitle = `${features.length} shown · ${activeCount} active of WIP limit ${limit}${stateWord}`;
-        countSr = ` shown, ${activeCount} active of WIP limit ${limit}${stateSr}`;
-      } else {
-        countText = `${activeCount}/${limit}`;
-        countTitle = `${activeCount} active of WIP limit ${limit}${stateWord}`;
-        countSr = ` active features, WIP limit ${limit}${stateSr}`;
-      }
-    } else {
-      countText = String(features.length);
-      countTitle = '';
-      countSr = ' features';
-    }
-    const countClass = 'count' + (overWip ? ' over-wip' : atWip ? ' at-wip' : '');
+    const countInfo = formatColumnCount({
+      shown: features.length,
+      active: activeCount,
+      total: features.length,
+      limit: col.wipLimit ?? null,
+      noun: 'features',
+      filtered: false,
+      showSplit: S.showArchivedFeatures,
+    });
     const collapsed = S.collapsedFeatures.has(col.id);
     const head = h('div', {class:'col-head'},
       h('button', {
@@ -2157,12 +2182,12 @@ function renderFeatures(root) {
         onclick:() => { collapsed ? S.collapsedFeatures.delete(col.id) : S.collapsedFeatures.add(col.id); renderBoard(); },
       }, collapsed ? '▸' : '▾'),
       h('h2', {id:'fh-' + col.id},
-        h('span', {class:'name wrap-any', text:col.name}),
-        h('span', {class:countClass, title:countTitle, text:countText}, h('span', {class:'sr-only', text:countSr})),
-        overWip ? h('span', {class:'wip-badge', 'aria-hidden':'true', text:'Over WIP'}) : null),
+        h('span', {class:'name wrap-any', title:col.name, text:col.name}),
+        h('span', {class:countInfo.cls, title:countInfo.title}, h('span', {'aria-hidden':'true', text:countInfo.text}), h('span', {class:'sr-only', text:countInfo.sr})),
+        countInfo.overWip ? h('span', {class:'wip-badge', 'aria-hidden':'true', text:'Over WIP'}) : null),
       h('button', {type:'button', class:'btn small ghost', 'aria-label':'Add feature to ' + col.name,
         onclick:() => openFeature(null, col.id)}, '+'));
-    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
+    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (countInfo.overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
     const section = h('section', {class:secClass, 'data-col':col.id}, head, body);
     section.addEventListener('dragover', e => { if (S.drag?.feature) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; section.classList.add('drop-ok'); } });
     section.addEventListener('dragleave', e => { if (!section.contains(e.relatedTarget)) section.classList.remove('drop-ok'); });
@@ -2208,7 +2233,14 @@ function openFeature(id = null, status = null) {
     form.append(h('h3', {text:'Linked cards'}), h('ul', {}, cards.map(item => h('li', {}, h('button', {type:'button', onclick:() => { dialog.close(); openEditor(item.id); }, text:item.id + ' · ' + item.title + ' · ' + item.status + (item.archived ? ' · Archived' : '')})))));
   }
   const save = h('button', {type:'submit', class:'btn primary'}, feature ? 'Save changes' : 'Create feature');
-  const archive = feature ? h('button', {type:'button', class:'btn', onclick:async () => { const restoring = feature.archived; if (await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {archived:!feature.archived}), showError)) { dialog.close(); if (restoring) warnIfOverWip('feature', feature.status); } }}, feature.archived ? 'Restore' : 'Archive') : null;
+  const archive = feature ? h('button', {type:'button', class:'btn', onclick:async () => {
+    const restoring = feature.archived;
+    if (await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {archived:!feature.archived}), showError)) {
+      dialog.close();
+      const wip = restoring ? overWipInfo('feature', feature.status) : null;
+      if (wip) toast(`Restored ${feature.id} — feature column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`, {kind:'warn'});
+    }
+  }}, feature.archived ? 'Restore' : 'Archive') : null;
   form.append(h('div', {class:'dlg-actions'}, archive, h('button', {type:'button', class:'btn', onclick:() => dialog.close()}, 'Close'), save));
   form.onsubmit = async e => {
     e.preventDefault();
@@ -2218,7 +2250,8 @@ function openFeature(id = null, status = null) {
     const ok = await featureWrite(() => feature ? S.backend.patchFeature(feature.id, feature.revision, feature.hash, changes) : S.backend.createFeature(changes), showError);
     if (ok) {
       dialog.close();
-      if (statusChanged && !feature?.archived) warnIfOverWip('feature', changes.status);
+      const wip = statusChanged && !feature?.archived ? overWipInfo('feature', changes.status) : null;
+      if (wip) toast(`Feature column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`, {kind:'warn'});
     }
   };
   dialog.showModal();
@@ -2717,11 +2750,16 @@ async function saveDraft(d) {
       if (live) { d.base = live; d.fields = fieldsFrom(live); d.conflict = null; }
     } else S.drafts.delete(key);
     // The graph supplies its own return target (its Edit button); only list views focus the card title.
-    if (S.view !== 'graph') S.returnFocus = (createdId || d.id) + ':title';
+    const collapsedTarget = checkWipStatus && S.view === 'board' && isColumnCollapsedVisually(checkWipStatus);
+    if (S.view !== 'graph') S.returnFocus = collapsedTarget ? ('toggle-' + checkWipStatus) : ((createdId || d.id) + ':title');
     if (S.editing === key) closeEditorUi();
-    const msg = createdId ? `Created ${createdId}.` : `Saved ${d.id}.`;
-    toast(msg, {kind: 'ok'}); announce(msg);
-    if (checkWipStatus) warnIfOverWip('card', checkWipStatus);
+    const baseMsg = createdId ? `Created ${createdId}.` : `Saved ${d.id}.`;
+    const wip = checkWipStatus ? overWipInfo('card', checkWipStatus) : null;
+    const msg = wip
+      ? `${baseMsg.replace(/\.$/, '')} — column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`
+      : baseMsg;
+    toast(msg, {kind: wip ? 'warn' : 'ok'});
+    announce(collapsedTarget ? `${msg.replace(/\.$/, '')} (column is collapsed).` : msg);
   } catch (e) {
     if ((e.kind === 'feature_sync_failed' || e.kind === 'issue_sync_failed') && e.itemId) {
       if (d.id && (d.threadBody || d.threadAuthor || Object.keys(d.threadInputs || {}).length)) { d.savedItemId = e.itemId; d.keepThreadDraft = true; }

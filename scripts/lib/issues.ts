@@ -312,6 +312,7 @@ export function promoteIssue(
   id: string,
   revision: number | null,
   workItem?: string | null,
+  opts: { warnings?: string[] } = {},
 ): Issue {
   return withLock(root, () => {
     const x = check(root, id, revision, {});
@@ -326,7 +327,7 @@ export function promoteIssue(
           title: x.title,
           description: `Observed: ${x.observed}\n\nExpected: ${x.expected}\n\nReproduction: ${x.reproduction}`,
           acceptanceCriteria: x.criteria.map((text) => ({ text, done: false })),
-        });
+        }, opts);
     if (item.archived) throw new BoardError('Work item is archived');
     if (item.status === store.config(root).columns.at(-1)?.id)
       throw new BoardError('Work item is already done; link follow-up work');

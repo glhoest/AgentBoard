@@ -1,7 +1,7 @@
 // Configurable board and feature columns: board.json 1.3.0 schema, hand-editing defaults,
 // strict validation, soft/advisory WIP warnings, and read-only CLI `validate`.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../scripts/agentboard';
@@ -83,6 +83,8 @@ describe('board.json 1.3.0 column configuration', () => {
       writeBoard(root, { ...raw, featureColumns });
       expect(() => store.config(root), JSON.stringify(featureColumns)).toThrow(BoardError);
     }
+    writeBoard(root, { ...raw, columns: [{ id: 'a', name: 'A', wip_limit: 2 }] });
+    expect(() => store.config(root)).toThrow('Unknown keys in column "a": wip_limit');
   });
 
   test('1.2.0 board upgrades to 1.3.0 with backlog and done collapsible on board only', () => {
@@ -191,20 +193,38 @@ describe('soft WIP limit warnings in CLI', () => {
     const autoMoved = cli(root, '--json', 'move', card.json().id, 'in-progress');
     expect(autoMoved.code).toBe(0);
     expect(autoMoved.err).toContain('Warning: feature column "active" has 2 active features (WIP limit 1)');
+
+    // Moving the card to blocked keeps f2 in active (no feature status change), so no duplicate feature WIP warning.
+    const stayedActive = cli(root, '--json', 'move', card.json().id, 'blocked');
+    expect(stayedActive.code).toBe(0);
+    expect(stayedActive.err).toBe('');
+
+    // A corrupt unrelated feature file must not suppress a card WIP warning.
+    const board2 = store.config(root);
+    board2.columns = board2.columns.map(col => col.id === 'todo' ? { ...col, wipLimit: 1 } : col);
+    writeBoard(root, board2);
+    writeFileSync(join(root, '.agentboard', 'features', 'FT-DEADBEEF0001.json'), '{broken');
+    expect(cli(root, '--json', 'create', 'Todo 1', '--status', 'todo').err).toBe('');
+    const todo2 = cli(root, '--json', 'create', 'Todo 2', '--status', 'todo');
+    expect(todo2.code).toBe(0);
+    expect(todo2.err).toContain('Warning: column "todo" has 2 active cards (WIP limit 1)');
   });
 });
 
 describe('CLI validate command', () => {
-  test('is strictly read-only on legacy boards and passes cleanly on a default board', () => {
+  test('is strictly read-only on legacy boards (no lock file created) and passes cleanly on a default board', () => {
     const root = mkdtempSync(join(tmpdir(), 'ab-val-legacy-'));
     dirs.push(root);
     cpSync(LEGACY, join(root, '.agentboard'), { recursive: true });
+    const lockPath = join(root, '.agentboard.lock');
+    expect(existsSync(lockPath)).toBe(false);
     const beforeBoard = readFileSync(store.boardPath(root), 'utf8');
     const beforeCard = readFileSync(store.itemPath(root, 'AB-0000000000A1'), 'utf8');
 
     const res = cli(root, '--quiet', '--json', 'validate');
     expect(res.code).toBe(0);
     expect(res.json()).toEqual({ valid: true, errors: [], warnings: [] });
+    expect(existsSync(lockPath)).toBe(false);
     expect(readFileSync(store.boardPath(root), 'utf8')).toBe(beforeBoard);
     expect(readFileSync(store.itemPath(root, 'AB-0000000000A1'), 'utf8')).toBe(beforeCard);
   });
@@ -314,5 +334,15 @@ describe('CLI validate command', () => {
     const badBoard = cli(root, '--quiet', '--json', 'validate', '--file', badFile);
     expect(badBoard.code).toBe(1);
     expect(badBoard.json().errors[0].code).toBe('invalid_board');
+
+    // A non-directory file at .agentboard/features produces a structured invalid_dir error and still returns JSON.
+    const damaged = project();
+    writeFileSync(join(damaged, '.agentboard', 'features'), 'not a directory');
+    const dirRes = cli(damaged, '--quiet', '--json', 'validate');
+    expect(dirRes.code).toBe(1);
+    expect(dirRes.json().valid).toBe(false);
+    expect(dirRes.json().errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'invalid_dir' }),
+    ]));
   });
 });
