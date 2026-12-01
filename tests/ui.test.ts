@@ -2103,7 +2103,7 @@ describe.skipIf(!ready)('board.html (bridge mode)', () => {
       await page.focus(`${cardSel(cKb.id)} .card-title`);
       await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', altKey:true, bubbles:true, cancelable:true}))`);
       await page.waitFor(`document.activeElement === document.querySelector('.col[data-col="in-progress"] .col-toggle')`);
-      expect(await page.eval(`document.querySelector('#live').textContent`)).toContain('(column is collapsed)');
+      await page.waitFor(`document.querySelector('#live').textContent.includes('(column is collapsed)')`);
       await page.click('.col[data-col="in-progress"] .col-toggle');
       // Collapse board "done" and verify feature "done" starts expanded independently.
       await page.click('.col[data-col="done"] .col-toggle');
