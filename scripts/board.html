@@ -95,21 +95,26 @@ code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 #board:focus{outline:none}
 .col{flex:1 0 190px;min-width:190px;max-width:340px;background:var(--col);border-radius:var(--radius);display:flex;flex-direction:column;max-height:calc(100dvh - 220px);min-height:120px;border:1px solid transparent}
 .col[data-col="needs-grilling"]{border-color:var(--accent)}
+.col.over-wip{border-color:var(--warn)}
 .col.missing{border:1px dashed var(--bad);background:var(--bad-soft)}
 .col.drop-ok{border-color:var(--accent);background:var(--accent-soft)}
 .col-head{display:flex;align-items:center;gap:6px;padding:10px 10px 6px 12px}
-.col-head h2{font-size:14px;margin:0;flex:1;min-width:0;display:flex;gap:8px;align-items:center}
+.col-head h2{font-size:14px;margin:0;flex:1;min-width:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .col-head h2 span.name{overflow-wrap:anywhere}
-.count{font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);color:var(--muted);padding:0 8px;border-radius:999px}
+.count{font-size:12px;font-weight:700;background:var(--surface);border:1px solid var(--line);color:var(--muted);padding:0 8px;border-radius:999px;white-space:nowrap}
+.count.at-wip{border-color:var(--warn);color:var(--warn)}
+.count.over-wip{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.wip-badge{font-size:11px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);white-space:nowrap}
 .col-toggle{display:none;border:0;background:none;padding:4px 8px;font-size:16px;cursor:pointer}
-.col[data-col="backlog"] .col-toggle,.col[data-col="done"] .col-toggle{display:inline-block}
-.col[data-col="backlog"].collapsed .col-body,.col[data-col="done"].collapsed .col-body{display:none}
+.col.collapsible .col-toggle{display:inline-block}
+.col.collapsible.collapsed .col-body{display:none}
 @media (min-width:721px){
-  .col[data-col="backlog"].collapsed,.col[data-col="done"].collapsed{flex:0 0 64px;min-width:64px;min-height:120px}
-  .col[data-col="backlog"].collapsed .col-head,.col[data-col="done"].collapsed .col-head{flex-direction:column;padding:10px 4px}
-  .col[data-col="backlog"].collapsed .col-head h2,.col[data-col="done"].collapsed .col-head h2{flex-direction:column;writing-mode:vertical-rl}
-  .col[data-col="backlog"].collapsed .col-head .count,.col[data-col="done"].collapsed .col-head .count{writing-mode:horizontal-tb}
-  .col[data-col="backlog"].collapsed .col-head .btn,.col[data-col="done"].collapsed .col-head .btn{display:none}
+  .col.collapsible.collapsed{flex:0 0 64px;min-width:64px;max-width:64px;min-height:120px}
+  .col.collapsible.collapsed .col-head{flex-direction:column;align-items:center;gap:8px;padding:10px 4px}
+  .col.collapsible.collapsed .col-head h2{flex:0 0 auto;flex-direction:column;align-items:center;flex-wrap:nowrap;gap:8px;width:100%}
+  .col.collapsible.collapsed .col-head h2 span.name{writing-mode:vertical-rl;white-space:nowrap;word-break:normal;overflow-wrap:normal;max-height:240px;overflow:hidden;text-overflow:ellipsis}
+  .col.collapsible.collapsed .col-head .count{order:-1;font-size:11px;padding:0 5px;max-width:56px;overflow:hidden;text-overflow:ellipsis}
+  .col.collapsible.collapsed .col-head .wip-badge,.col.collapsible.collapsed .col-head .btn{display:none}
 }
 .col-body{list-style:none;margin:0;padding:4px 8px 10px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;min-height:48px}
 .col-empty{color:var(--muted);font-size:13px;padding:10px 6px;text-align:center}
@@ -150,6 +155,7 @@ kbd{font:inherit;font-size:11px;border:1px solid var(--line-strong);border-botto
 .toast{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--text);color:var(--bg);box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .toast.error{background:var(--bad);color:#fff}
 .toast.ok{background:var(--ok);color:#fff}
+.toast.warn{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
 .toast .toast-msg{flex:1;overflow-wrap:anywhere}
 .toast-x{border:0;background:none;color:inherit;font-size:16px;line-height:1;padding:0 4px}
 
@@ -403,6 +409,7 @@ const S = {
   drag: null,
   renderDeferred: false,
   collapsed: new Set(),
+  collapsedFeatures: new Set(),
   flash: new Set(),
 };
 let writeGen = 0;          // bumped when a mutating request starts and ends; polls that started earlier are discarded
@@ -424,12 +431,23 @@ function arrEq(a, b) { return a.length === b.length && a.every((x, i) => x === b
 function critEq(a, b) { return a.length === b.length && a.every((x, i) => x.text === b[i].text && x.done === b[i].done); }
 const prioLabel = p => typeof p === 'string' && p ? p : '?';
 
+const COLUMN_KEYS = ['id', 'name', 'collapsible', 'wipLimit'];
+function normalizeColumn(c) {
+  if (!isObj(c) || Object.keys(c).some(k => !COLUMN_KEYS.includes(k))) return null;
+  if (typeof c.id !== 'string' || !SLUG_RE.test(c.id) || typeof c.name !== 'string' || !c.name.trim()) return null;
+  const collapsible = 'collapsible' in c ? c.collapsible : false;
+  if (typeof collapsible !== 'boolean') return null;
+  const wipLimit = 'wipLimit' in c ? c.wipLimit : null;
+  if (wipLimit !== null && (typeof wipLimit !== 'number' || !Number.isSafeInteger(wipLimit) || wipLimit < 1)) return null;
+  return {id: c.id, name: c.name, collapsible, wipLimit};
+}
+
 function checkVersion(version, label) {
   if (typeof version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw new ApiError('data', label + ' has an invalid version');
   const parts = version.split('.').map(Number);
-  const minor = label === 'Card' ? 3 : 2;
+  const minor = 3;
   if (parts[0] > 1 || (parts[0] === 1 && (parts[1] > minor || (parts[1] === minor && parts[2] > 0)))) throw new ApiError('data', label + ' format ' + version + ' requires a newer AgentBoard');
-  if (version !== (label === 'Card' ? '1.3.0' : '1.2.0')) throw new ApiError('data', label + ' format ' + version + ' is unsupported');
+  if (version !== '1.3.0') throw new ApiError('data', label + ' format ' + version + ' is unsupported');
 }
 
 /* ---------- snapshot validation (server data is untrusted too) ---------- */
@@ -452,8 +470,13 @@ function normalizeSnapshot(raw) {
     throw new ApiError('data', 'Unexpected response shape from the board.');
   checkVersion(raw.config.version, 'Board');
   for (const item of raw.items) checkVersion(item && item.version, 'Card');
-  if (!Array.isArray(raw.features) || !Array.isArray(raw.config.featureColumns)) throw new ApiError('data', 'Invalid features snapshot');
-  if (raw.config.featureColumns.some(c => !isObj(c) || typeof c.id !== 'string' || !SLUG_RE.test(c.id) || typeof c.name !== 'string' || !c.name.trim())) throw new ApiError('data', 'Invalid feature columns');
+  if (!Array.isArray(raw.features) || !Array.isArray(raw.config.featureColumns) || !raw.config.featureColumns.length) throw new ApiError('data', 'Invalid features snapshot');
+  const featureColumns = [];
+  for (const c of raw.config.featureColumns) {
+    const col = normalizeColumn(c);
+    if (!col || featureColumns.some(x => x.id === col.id)) throw new ApiError('data', 'Invalid feature columns');
+    featureColumns.push(col);
+  }
   const fields = validateFieldDefs(raw.config.fields);
   const features = new Map();
   for (const feature of raw.features) {
@@ -463,7 +486,8 @@ function normalizeSnapshot(raw) {
   }
   const problems = [], columns = [];
   raw.config.columns.forEach((c, i) => {
-    if (isObj(c) && typeof c.id === 'string' && SLUG_RE.test(c.id) && typeof c.name === 'string' && c.name.trim() && !columns.some(x => x.id === c.id)) columns.push({id: c.id, name: c.name});
+    const col = normalizeColumn(c);
+    if (col && !columns.some(x => x.id === col.id)) columns.push(col);
     else problems.push(`Column #${i + 1} in board.json is malformed and was ignored.`);
   });
   if (!columns.length) throw new ApiError('data', 'The board has no valid columns configured.');
@@ -485,7 +509,7 @@ function normalizeSnapshot(raw) {
   return {
     graphSettings: validateGraphSettings(raw.graphSettings ?? {...DEFAULT_GRAPH_SETTINGS, fields:[]}), graphSettingsHash: raw.graphSettingsHash ?? null,
     graphSettingsError: typeof raw.graphSettingsError === 'string' ? raw.graphSettingsError : '',
-    config: {name: typeof raw.config.name === 'string' ? raw.config.name : '', columns, featureColumns: raw.config.featureColumns, fields},
+    config: {name: typeof raw.config.name === 'string' ? raw.config.name : '', columns, featureColumns, fields},
     columns: all, items, list, features, problems, issues: (raw.issues || []).map(issue => ({...issue, hash: raw.hashes[issue.id]})), issuesError: typeof raw.issuesError === 'string' ? raw.issuesError : '',
     cfgKey: JSON.stringify(raw.config),
     archivedCount: list.filter(i => i.archived).length,
@@ -689,17 +713,34 @@ async function directBackend(picked) {
     if (isObj(cfg) && cfg.version === '1.1.0') {
       if ('fields' in cfg) throw new ApiError('data', 'Unknown keys in board.json: fields');
       const {version, ...rest} = cfg; cfg = {version:'1.2.0', ...rest, fields:[]}; old = true;
-    } else if (isObj(cfg) && !old) checkVersion(cfg.version, 'Board');
-    if (!isObj(cfg) || cfg.version !== '1.2.0' || !Array.isArray(cfg.columns) || !cfg.columns.length) throw new ApiError('data', 'Invalid or unsupported board configuration.');
-    if (Object.keys(cfg).some(k => !['version','name','columns','featureColumns','fields'].includes(k)) || typeof cfg.name !== 'string') throw new ApiError('data', 'Invalid board configuration');
-    for (const columns of [cfg.columns, cfg.featureColumns]) {
-      if (!Array.isArray(columns) || !columns.length) throw new ApiError('data', 'Invalid columns');
-      const ids = new Set();
-      for (const c of columns) { if (!isObj(c) || Object.keys(c).length !== 2 || typeof c.id !== 'string' || !SLUG_RE.test(c.id) || typeof c.name !== 'string' || !c.name.trim() || ids.has(c.id)) throw new ApiError('data', 'Invalid or duplicate column in board.json.'); ids.add(c.id); }
     }
+    if (isObj(cfg) && cfg.version === '1.2.0') {
+      const {version, ...rest} = cfg;
+      const upCols = (list, allowDefault) => Array.isArray(list) ? list.map(c => {
+        if (!isObj(c)) return c;
+        if ('collapsible' in c || 'wipLimit' in c) throw new ApiError('data', 'Invalid column in board.json.');
+        return {...c, collapsible: allowDefault && (c.id === 'backlog' || c.id === 'done'), wipLimit: null};
+      }) : list;
+      cfg = {version:'1.3.0', ...rest, columns: upCols(cfg.columns, true), featureColumns: upCols(cfg.featureColumns, false)};
+      old = true;
+    } else if (isObj(cfg) && !old) checkVersion(cfg.version, 'Board');
+    if (!isObj(cfg) || cfg.version !== '1.3.0' || !Array.isArray(cfg.columns) || !cfg.columns.length) throw new ApiError('data', 'Invalid or unsupported board configuration.');
+    if (Object.keys(cfg).some(k => !['version','name','columns','featureColumns','fields'].includes(k)) || typeof cfg.name !== 'string') throw new ApiError('data', 'Invalid board configuration');
+    const normList = list => {
+      if (!Array.isArray(list) || !list.length) throw new ApiError('data', 'Invalid columns');
+      const ids = new Set(), out = [];
+      for (const c of list) {
+        const col = normalizeColumn(c);
+        if (!col || ids.has(col.id)) throw new ApiError('data', 'Invalid or duplicate column in board.json.');
+        ids.add(col.id);
+        out.push(col);
+      }
+      return out;
+    };
+    const normCols = normList(cfg.columns), normFeatureCols = normList(cfg.featureColumns);
     validateFieldDefs(cfg.fields);
-    if (old) await write(ab, 'board.json', cfg, false);
-    return cfg;
+    if (old) await write(ab, 'board.json', {...cfg, columns: normCols, featureColumns: normFeatureCols}, false);
+    return {...cfg, columns: normCols, featureColumns: normFeatureCols};
   };
   const encode = obj => new TextEncoder().encode(JSON.stringify(obj, null, 2) + '\n');
   const write = async (dir, name, obj, create) => { const w = await (await dir.getFileHandle(name, {create})).createWritable(); await w.write(encode(obj)); await w.close(); };
@@ -1249,14 +1290,30 @@ async function quickPatch(id, changes, doneMsg) {
     return false;
   } finally { S.writing = false; renderBusy(); }
 }
-function moveItem(id, status, dragFrom) {
+function warnIfOverWip(kind, status) {
+  if (!S.snap || !status) return;
+  if (kind === 'feature') {
+    const col = S.snap.config.featureColumns.find(c => c.id === status);
+    if (!col || col.wipLimit === null) return;
+    const count = [...S.snap.features.values()].filter(f => !f.archived && f.status === status).length;
+    if (count > col.wipLimit) toast(`Feature column "${col.name}" is over its WIP limit (${count}/${col.wipLimit}).`, {kind: 'warn'});
+    return;
+  }
+  const col = S.snap.config.columns.find(c => c.id === status);
+  if (!col || col.wipLimit === null) return;
+  const count = S.snap.list.filter(it => !it.archived && it.status === status).length;
+  if (count > col.wipLimit) toast(`Column "${col.name}" is over its WIP limit (${count}/${col.wipLimit}).`, {kind: 'warn'});
+}
+async function moveItem(id, status, dragFrom) {
   const live = S.snap && S.snap.items.get(id);
   if (!live) return toast('That card no longer exists.', {kind: 'error'});
   if (dragFrom && live.status !== dragFrom) return toast(`${id} was moved elsewhere while you were dragging; nothing was changed.`, {kind: 'error'});
   if (live.status === status) return;
   const col = S.snap.config.columns.find(c => c.id === status);
   if (!col) return toast('Cannot move to a column that is not configured.', {kind: 'error'});
-  return quickPatch(id, {status}, `Moved ${id} to ${col.name}.`);
+  const ok = await quickPatch(id, {status}, `Moved ${id} to ${col.name}.`);
+  if (ok && !live.archived) warnIfOverWip('card', status);
+  return ok;
 }
 
 /* ====================================================================
@@ -1841,7 +1898,11 @@ function renderBoard() {
   const snap = S.snap, vis = snap.list.filter(matches).sort(cmp), byCol = new Map(snap.columns.map(c => [c.id, []]));
   for (const it of vis) byCol.get(it.status).push(it);
   const totalByCol = new Map(snap.columns.map(c => [c.id, 0]));
-  for (const it of snap.list) if (archiveOk(it)) totalByCol.set(it.status, totalByCol.get(it.status) + 1);
+  const activeByCol = new Map(snap.columns.map(c => [c.id, 0]));
+  for (const it of snap.list) {
+    if (archiveOk(it)) totalByCol.set(it.status, totalByCol.get(it.status) + 1);
+    if (!it.archived) activeByCol.set(it.status, activeByCol.get(it.status) + 1);
+  }
   const anyActive = snap.list.some(i => !i.archived);
   if (!snap.list.length) root.append(h('section', {class: 'empty-panel'}, h('h2', {text: 'No cards yet'}), h('p', {class: 'muted', text: 'Create the first card here, or from the CLI with “bun agentboard.ts create "Title"”. New cards appear automatically.'}), h('button', {type: 'button', class: 'btn primary', onclick: () => openEditor('new')}, '+ New card')));
   for (const col of snap.columns) {
@@ -1849,14 +1910,40 @@ function renderBoard() {
     const cards = byCol.get(col.id);
     if (col.missing && !cards.length) continue;
     const collapsed = S.collapsed.has(col.id), real = !col.missing;
+    const activeCount = activeByCol.get(col.id) || 0;
+    const limit = col.wipLimit ?? null;
+    const overWip = real && limit !== null && activeCount > limit;
+    const atWip = real && limit !== null && activeCount === limit;
+    const filteredOrArchived = filtersActive() || S.filters.archived !== 'hide';
+    let countText, countTitle, countSr;
+    if (real && limit !== null) {
+      const stateWord = overWip ? ' (over limit)' : atWip ? ' (at limit)' : '';
+      const stateSr = overWip ? ', over WIP limit' : atWip ? ', at WIP limit' : '';
+      if (filteredOrArchived && cards.length !== activeCount) {
+        countText = `${cards.length} · ${activeCount}/${limit}`;
+        countTitle = `${cards.length} shown · ${activeCount} active of WIP limit ${limit}${stateWord}`;
+        countSr = ` shown, ${activeCount} active of WIP limit ${limit}${stateSr}`;
+      } else {
+        countText = `${activeCount}/${limit}`;
+        countTitle = `${activeCount} active of WIP limit ${limit}${stateWord}`;
+        countSr = ` active cards, WIP limit ${limit}${stateSr}`;
+      }
+    } else {
+      countText = filtersActive() ? `${cards.length}/${totalByCol.get(col.id)}` : String(cards.length);
+      countTitle = filtersActive() ? `${cards.length} of ${totalByCol.get(col.id)} shown` : '';
+      countSr = ' cards';
+    }
+    const countClass = 'count' + (overWip ? ' over-wip' : atWip ? ' at-wip' : '');
     const head = h('div', {class: 'col-head'},
       h('button', {type: 'button', class: 'col-toggle', 'aria-expanded': String(!collapsed), 'data-fk': 'toggle-' + col.id, 'aria-label': (collapsed ? 'Expand ' : 'Collapse ') + col.name, onclick: () => { collapsed ? S.collapsed.delete(col.id) : S.collapsed.add(col.id); renderBoard(); }}, collapsed ? '▸' : '▾'),
       h('h2', {id: 'h-' + col.id}, col.missing ? h('span', {class: 'badge bad', text: 'Missing column'}) : null, h('span', {class: 'name wrap-any', text: col.name}),
-        h('span', {class: 'count', title: filtersActive() ? `${cards.length} of ${totalByCol.get(col.id)} shown` : '', text: filtersActive() ? `${cards.length}/${totalByCol.get(col.id)}` : String(cards.length)}, h('span', {class: 'sr-only', text: ' cards'}))),
+        h('span', {class: countClass, title: countTitle, text: countText}, h('span', {class: 'sr-only', text: countSr})),
+        overWip ? h('span', {class: 'wip-badge', 'aria-hidden': 'true', text: 'Over WIP'}) : null),
       real ? h('button', {type: 'button', class: 'btn small ghost', 'aria-label': 'Add card to ' + col.name, onclick: e => openEditor('new', {status: col.id, returnFocus: null})}, '+') : null);
     const body = h('ul', {class: 'col-body', 'aria-labelledby': 'h-' + col.id}, cards.map(it => cardEl(it, snap)));
     if (!cards.length) body.append(h('li', {class: 'col-empty', text: filtersActive() || S.filters.archived !== 'hide' ? 'No matching cards' : 'No cards'}));
-    const sec = h('section', {class: 'col' + (col.missing ? ' missing' : '') + (collapsed ? ' collapsed' : ''), 'data-col': col.id}, head, body);
+    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (col.missing ? ' missing' : '') + (overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
+    const sec = h('section', {class: secClass, 'data-col': col.id}, head, body);
     if (col.missing) sec.append(h('p', {class: 'col-empty', text: 'These cards use a status that is not in board.json. Move them to a real column.'}));
     if (real) {
       sec.addEventListener('dragover', e => { if (!S.drag) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; sec.classList.add('drop-ok'); });
@@ -1902,9 +1989,11 @@ async function featureWrite(action, onError = null) {
     if (focusKey) focusFk(focusKey);
   }
 }
-function moveFeature(feature, status) {
+async function moveFeature(feature, status) {
   if (feature.status === status) return;
-  return featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {status}));
+  const ok = await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {status}));
+  if (ok && !feature.archived) warnIfOverWip('feature', status);
+  return ok;
 }
 function issueForm(title, fields, save, onConflict) {
   const dialog = h('dialog', {class:'dlg'});
@@ -2031,19 +2120,55 @@ function renderFeatures(root) {
       });
       article.addEventListener('dragend', () => {
         S.drag = null;
+        document.querySelectorAll('.drop-ok').forEach(x => x.classList.remove('drop-ok'));
         if (S.renderDeferred) { S.renderDeferred = false; renderBoard(); }
       });
       return h('li', {}, article);
     }));
+    const activeCount = [...snap.features.values()].filter(feature => feature.status === col.id && !feature.archived).length;
+    const limit = col.wipLimit ?? null;
+    const overWip = limit !== null && activeCount > limit;
+    const atWip = limit !== null && activeCount === limit;
+    let countText, countTitle, countSr;
+    if (limit !== null) {
+      const stateWord = overWip ? ' (over limit)' : atWip ? ' (at limit)' : '';
+      const stateSr = overWip ? ', over WIP limit' : atWip ? ', at WIP limit' : '';
+      if (S.showArchivedFeatures && features.length !== activeCount) {
+        countText = `${features.length} · ${activeCount}/${limit}`;
+        countTitle = `${features.length} shown · ${activeCount} active of WIP limit ${limit}${stateWord}`;
+        countSr = ` shown, ${activeCount} active of WIP limit ${limit}${stateSr}`;
+      } else {
+        countText = `${activeCount}/${limit}`;
+        countTitle = `${activeCount} active of WIP limit ${limit}${stateWord}`;
+        countSr = ` active features, WIP limit ${limit}${stateSr}`;
+      }
+    } else {
+      countText = String(features.length);
+      countTitle = '';
+      countSr = ' features';
+    }
+    const countClass = 'count' + (overWip ? ' over-wip' : atWip ? ' at-wip' : '');
+    const collapsed = S.collapsedFeatures.has(col.id);
     const head = h('div', {class:'col-head'},
-      h('h2', {text:col.name}),
-      h('span', {class:'count', text:String(features.length)}),
+      h('button', {
+        type:'button', class:'col-toggle', 'aria-expanded':String(!collapsed),
+        'data-fk':'feature-toggle-' + col.id,
+        'aria-label':(collapsed ? 'Expand ' : 'Collapse ') + col.name,
+        onclick:() => { collapsed ? S.collapsedFeatures.delete(col.id) : S.collapsedFeatures.add(col.id); renderBoard(); },
+      }, collapsed ? '▸' : '▾'),
+      h('h2', {id:'fh-' + col.id},
+        h('span', {class:'name wrap-any', text:col.name}),
+        h('span', {class:countClass, title:countTitle, text:countText}, h('span', {class:'sr-only', text:countSr})),
+        overWip ? h('span', {class:'wip-badge', 'aria-hidden':'true', text:'Over WIP'}) : null),
       h('button', {type:'button', class:'btn small ghost', 'aria-label':'Add feature to ' + col.name,
         onclick:() => openFeature(null, col.id)}, '+'));
-    const section = h('section', {class:'col', 'data-col':col.id}, head, body);
-    section.addEventListener('dragover', e => { if (S.drag?.feature) e.preventDefault(); });
+    const secClass = 'col' + (col.collapsible ? ' collapsible' : '') + (overWip ? ' over-wip' : '') + (collapsed ? ' collapsed' : '');
+    const section = h('section', {class:secClass, 'data-col':col.id}, head, body);
+    section.addEventListener('dragover', e => { if (S.drag?.feature) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; section.classList.add('drop-ok'); } });
+    section.addEventListener('dragleave', e => { if (!section.contains(e.relatedTarget)) section.classList.remove('drop-ok'); });
     section.addEventListener('drop', e => {
       e.preventDefault();
+      section.classList.remove('drop-ok');
       const drag = S.drag;
       S.drag = null;
       if (S.renderDeferred) { S.renderDeferred = false; renderBoard(); }
@@ -2083,14 +2208,18 @@ function openFeature(id = null, status = null) {
     form.append(h('h3', {text:'Linked cards'}), h('ul', {}, cards.map(item => h('li', {}, h('button', {type:'button', onclick:() => { dialog.close(); openEditor(item.id); }, text:item.id + ' · ' + item.title + ' · ' + item.status + (item.archived ? ' · Archived' : '')})))));
   }
   const save = h('button', {type:'submit', class:'btn primary'}, feature ? 'Save changes' : 'Create feature');
-  const archive = feature ? h('button', {type:'button', class:'btn', onclick:async () => { if (await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {archived:!feature.archived}), showError)) dialog.close(); }}, feature.archived ? 'Restore' : 'Archive') : null;
+  const archive = feature ? h('button', {type:'button', class:'btn', onclick:async () => { const restoring = feature.archived; if (await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {archived:!feature.archived}), showError)) { dialog.close(); if (restoring) warnIfOverWip('feature', feature.status); } }}, feature.archived ? 'Restore' : 'Archive') : null;
   form.append(h('div', {class:'dlg-actions'}, archive, h('button', {type:'button', class:'btn', onclick:() => dialog.close()}, 'Close'), save));
   form.onsubmit = async e => {
     e.preventDefault();
     if (!title.value.trim()) { title.focus(); return; }
     const changes = {title:title.value.trim(), status:select.value, description:desc.value};
+    const statusChanged = !feature || feature.status !== changes.status;
     const ok = await featureWrite(() => feature ? S.backend.patchFeature(feature.id, feature.revision, feature.hash, changes) : S.backend.createFeature(changes), showError);
-    if (ok) dialog.close();
+    if (ok) {
+      dialog.close();
+      if (statusChanged && !feature?.archived) warnIfOverWip('feature', changes.status);
+    }
   };
   dialog.showModal();
   title.focus();
@@ -2564,6 +2693,7 @@ async function saveDraft(d) {
   try {
     await ensureFresh();
     let createdId = null;
+    let checkWipStatus = null;
     if (d.id) {
       const live = S.snap.items.get(d.id);
       if (!live) { d.conflict = {kind: 'deleted', live: null, ack: false}; renderEditorAlerts(d); onEditorSync(); return; }
@@ -2575,9 +2705,11 @@ async function saveDraft(d) {
         return;
       }
       await mutate(() => S.backend.patch(d.id, d.base.revision, d.base.hash, changes));
+      if (!f.archived && ('status' in changes || ('archived' in changes && !changes.archived))) checkWipStatus = f.status;
     } else {
       const values = {title: f.title.trim(), status: f.status, priority: f.priority, assignee: f.assignee.trim() || null, labels: f.labels.slice(), description: f.description, acceptanceCriteria: f.criteria.map(c => ({text: c.text.trim(), done: c.done})), notes: f.notes, feature: f.feature, dependencies: f.dependencies.slice(), fields: customValues(f.custom)};
       createdId = (await createCard(values)).id;
+      checkWipStatus = values.status;
     }
     S.needsFresh = true; await pollFresh();
     if (d.id && (d.threadBody || d.threadAuthor || Object.keys(d.threadInputs || {}).length)) {
@@ -2589,6 +2721,7 @@ async function saveDraft(d) {
     if (S.editing === key) closeEditorUi();
     const msg = createdId ? `Created ${createdId}.` : `Saved ${d.id}.`;
     toast(msg, {kind: 'ok'}); announce(msg);
+    if (checkWipStatus) warnIfOverWip('card', checkWipStatus);
   } catch (e) {
     if ((e.kind === 'feature_sync_failed' || e.kind === 'issue_sync_failed') && e.itemId) {
       if (d.id && (d.threadBody || d.threadAuthor || Object.keys(d.threadInputs || {}).length)) { d.savedItemId = e.itemId; d.keepThreadDraft = true; }

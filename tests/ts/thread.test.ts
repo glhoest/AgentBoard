@@ -169,13 +169,22 @@ describe('thread in the store', () => {
     expect(() => store.update(root, id, null, { thread: [] } as any)).toThrow('Invalid or empty changes');
   });
 
-  test('init creates board.json 1.2.0 with Needs grilling after Backlog and the default feature columns', () => {
+  test('init creates board.json 1.3.0 with Needs grilling after Backlog and the default feature columns', () => {
     const root = project();
     const board = JSON.parse(readFileSync(store.boardPath(root), 'utf8'));
     expect(Object.keys(board)).toEqual(['version', 'name', 'columns', 'featureColumns', 'fields']);
-    expect(board.version).toBe('1.2.0');
-    expect(board.columns.slice(0, 3)).toEqual([{ id: 'backlog', name: 'Backlog' }, { id: 'needs-grilling', name: 'Needs grilling' }, { id: 'todo', name: 'To do' }]);
-    expect(board.featureColumns.map((c: any) => c.id)).toEqual(['planned', 'active', 'done']);
+    expect(board.version).toBe('1.3.0');
+    expect(board.columns.slice(0, 3)).toEqual([
+      { id: 'backlog', name: 'Backlog', collapsible: true, wipLimit: null },
+      { id: 'needs-grilling', name: 'Needs grilling', collapsible: false, wipLimit: null },
+      { id: 'todo', name: 'To do', collapsible: false, wipLimit: null },
+    ]);
+    expect(board.columns.at(-1)).toEqual({ id: 'done', name: 'Done', collapsible: true, wipLimit: null });
+    expect(board.featureColumns).toEqual([
+      { id: 'planned', name: 'Planned', collapsible: false, wipLimit: null },
+      { id: 'active', name: 'Active', collapsible: false, wipLimit: null },
+      { id: 'done', name: 'Done', collapsible: false, wipLimit: null },
+    ]);
     expect(store.create(root, { title: 'x' }).status).toBe('backlog');
   });
 

@@ -4,11 +4,11 @@ import { dirname, join, resolve, basename } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { withLock } from './lock';
 import {
-  BoardError, Conflict, FeatureSyncError, FIELD_TYPES, IssueSyncError, BOARD_KEYS, ENTRY_ID_RE, ENTRY_KEYS, ENTRY_KINDS, FEATURE_ID_RE, FEATURE_KEYS, FEATURE_WRITABLE, ID_RE, ITEM_KEYS, LIMITS,
+  BoardError, Conflict, FeatureSyncError, FIELD_TYPES, IssueSyncError, BOARD_KEYS, COLUMN_KEYS, ENTRY_ID_RE, ENTRY_KEYS, ENTRY_KINDS, FEATURE_ID_RE, FEATURE_KEYS, FEATURE_WRITABLE, ID_RE, ITEM_KEYS, LIMITS,
   PRIORITIES, SLUG_RE, TIMESTAMP_RE, WRITABLE,
   type Board, type Feature, type FieldDef, type FieldType, type FeatureChanges, type Changes, type Column, type Entry, type EntryChanges, type Item, type NewEntry, type Snapshot,
 } from './types';
-import { CURRENT, DEFAULT_FEATURE_COLUMNS, NEEDS_GRILLING, upgrade, type FileKind } from './versions';
+import { CURRENT, DEFAULT_COLUMNS, DEFAULT_FEATURE_COLUMNS, upgrade, type FileKind } from './versions';
 import {
   applyFieldChange, findField, hasValue, orderFieldValues, validateFieldDefs, validateFieldValues, type FieldChange,
 } from './fields';
@@ -116,16 +116,30 @@ const sameKeys = (x: object, keys: readonly string[]) => Object.keys(x).sort().j
 
 function validateColumns(columns: unknown, what: string): Column[] {
   if (!Array.isArray(columns) || !columns.length) throw new BoardError(`Invalid ${what}`);
+  const label = what === 'columns' ? 'column' : what;
   const ids: string[] = [];
+  const normalized: Column[] = [];
   for (const column of columns) {
-    if (!isObject(column) || typeof column.id !== 'string' || !SLUG_RE.test(column.id)
+    if (!isObject(column)) throw new BoardError(`Invalid ${label}`);
+    const unknown = Object.keys(column).filter(key => !(COLUMN_KEYS as readonly string[]).includes(key));
+    if (unknown.length) throw new BoardError(`Unknown keys in ${label}: ${unknown.sort().join(', ')}`);
+    if (typeof column.id !== 'string' || !SLUG_RE.test(column.id)
       || typeof column.name !== 'string' || !column.name.trim()) {
-      throw new BoardError(what === 'columns' ? 'Invalid column' : `Invalid ${what}`);
+      throw new BoardError(`Invalid ${label}`);
+    }
+    const collapsible = 'collapsible' in column ? column.collapsible : false;
+    if (typeof collapsible !== 'boolean') {
+      throw new BoardError(`Invalid collapsible flag on ${label} "${column.id}"`);
+    }
+    const wipLimit = 'wipLimit' in column ? column.wipLimit : null;
+    if (wipLimit !== null && (typeof wipLimit !== 'number' || !Number.isSafeInteger(wipLimit) || wipLimit < 1)) {
+      throw new BoardError(`Invalid wipLimit on ${label} "${column.id}": expected null or a positive integer`);
     }
     ids.push(column.id);
+    normalized.push({ id: column.id, name: column.name, collapsible, wipLimit });
   }
-  if (new Set(ids).size !== ids.length) throw new BoardError(`Duplicate ${what === 'columns' ? 'column' : what} ids`);
-  return columns;
+  if (new Set(ids).size !== ids.length) throw new BoardError(`Duplicate ${label} ids`);
+  return normalized;
 }
 
 export function validateBoard(value: unknown): Board {
@@ -133,10 +147,10 @@ export function validateBoard(value: unknown): Board {
   const unknown = Object.keys(value).filter(key => !(BOARD_KEYS as readonly string[]).includes(key));
   if (unknown.length) throw new BoardError(`Unknown keys in board.json: ${unknown.sort().join(', ')}`);
   if (typeof value.name !== 'string') throw new BoardError('Invalid board name');
-  validateColumns(value.columns, 'columns');
-  validateColumns(value.featureColumns, 'featureColumns');
+  const columns = validateColumns(value.columns, 'columns');
+  const featureColumns = validateColumns(value.featureColumns, 'featureColumns');
   validateFieldDefs(value.fields);
-  return value as Board;
+  return { version: value.version, name: value.name, columns, featureColumns, fields: value.fields as FieldDef[] };
 }
 
 function validateThread(thread: unknown): Entry[] {
@@ -437,9 +451,9 @@ function changeBoard(root: string, change: (board: Board) => void): Board {
   return withLock(root, () => {
     const board = config(root);
     change(board);
-    validateBoard(board);
-    atomicWrite(boardPath(root), board);
-    return board;
+    const validated = validateBoard(board);
+    atomicWrite(boardPath(root), validated);
+    return validated;
   });
 }
 
@@ -549,14 +563,7 @@ export function init(path: string): { root: string; board: string } {
     atomicWrite(join(board, 'board.json'), {
       version: CURRENT.board,
       name: basename(root),
-      columns: [
-        { id: 'backlog', name: 'Backlog' },
-        { ...NEEDS_GRILLING },
-        { id: 'todo', name: 'To do' },
-        { id: 'in-progress', name: 'In progress' },
-        { id: 'blocked', name: 'Blocked' },
-        { id: 'done', name: 'Done' },
-      ],
+      columns: DEFAULT_COLUMNS.map(column => ({ ...column })),
       featureColumns: DEFAULT_FEATURE_COLUMNS.map(column => ({ ...column })),
       fields: [],
     });

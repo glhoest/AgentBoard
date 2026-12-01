@@ -12,7 +12,7 @@ export type FileKind = 'item' | 'board' | 'feature';
 /** The version this code writes for each kind of file. */
 export const CURRENT: Record<FileKind, string> = {
   item: '1.3.0',
-  board: '1.2.0',
+  board: '1.3.0',
   feature: '1.0.0',
 };
 
@@ -34,10 +34,21 @@ export type UpgradeStep = {
 
 export const NEEDS_GRILLING = { id: 'needs-grilling', name: 'Needs grilling' } as const;
 
+export const DEFAULT_COLLAPSIBLE_COLUMNS = new Set(['backlog', 'done']);
+
+export const DEFAULT_COLUMNS = [
+  { id: 'backlog', name: 'Backlog', collapsible: true, wipLimit: null },
+  { id: NEEDS_GRILLING.id, name: NEEDS_GRILLING.name, collapsible: false, wipLimit: null },
+  { id: 'todo', name: 'To do', collapsible: false, wipLimit: null },
+  { id: 'in-progress', name: 'In progress', collapsible: false, wipLimit: null },
+  { id: 'blocked', name: 'Blocked', collapsible: false, wipLimit: null },
+  { id: 'done', name: 'Done', collapsible: true, wipLimit: null },
+];
+
 export const DEFAULT_FEATURE_COLUMNS = [
-  { id: 'planned', name: 'Planned' },
-  { id: 'active', name: 'Active' },
-  { id: 'done', name: 'Done' },
+  { id: 'planned', name: 'Planned', collapsible: false, wipLimit: null },
+  { id: 'active', name: 'Active', collapsible: false, wipLimit: null },
+  { id: 'done', name: 'Done', collapsible: false, wipLimit: null },
 ];
 
 /** Card 1.0.0 -> 1.1.0: adds `feature` (null) and `thread` ([]) at the end; the 14 original keys keep their order. */
@@ -64,7 +75,7 @@ function boardTo110(value: Json): Json {
   }
   const upgraded: Json = { version: '1.1.0', ...rest, columns };
   if (!('featureColumns' in upgraded)) {
-    upgraded.featureColumns = DEFAULT_FEATURE_COLUMNS.map(column => ({ ...column }));
+    upgraded.featureColumns = DEFAULT_FEATURE_COLUMNS.map(({ id, name }) => ({ id, name }));
   }
   return upgraded;
 }
@@ -89,6 +100,30 @@ function boardTo120(value: Json): Json {
   return { version: '1.2.0', ...rest, fields: [] };
 }
 
+function upgradeColumnTo130(column: unknown, allowDefaultCollapsible: boolean): unknown {
+  if (!column || typeof column !== 'object' || Array.isArray(column)) return column;
+  const raw = column as Json;
+  if ('collapsible' in raw || 'wipLimit' in raw) throw new BoardError('Invalid column');
+  const collapsible = allowDefaultCollapsible && typeof raw.id === 'string' && DEFAULT_COLLAPSIBLE_COLUMNS.has(raw.id);
+  return { ...raw, collapsible, wipLimit: null };
+}
+
+/**
+ * board.json 1.2.0 -> 1.3.0: adds `collapsible` and `wipLimit` to every board and feature column.
+ * Board columns `backlog` and `done` default to `collapsible: true`; all others default to `false`.
+ * Every column defaults to `wipLimit: null`.
+ */
+function boardTo130(value: Json): Json {
+  const { version: _old, ...rest } = value;
+  const columns = Array.isArray(value.columns)
+    ? value.columns.map(column => upgradeColumnTo130(column, true))
+    : value.columns;
+  const featureColumns = Array.isArray(value.featureColumns)
+    ? value.featureColumns.map(column => upgradeColumnTo130(column, false))
+    : value.featureColumns;
+  return { version: '1.3.0', ...rest, columns, featureColumns };
+}
+
 function isColumnWithId(column: unknown, id: string): boolean {
   return !!column && typeof column === 'object' && (column as Json).id === id;
 }
@@ -96,7 +131,11 @@ function isColumnWithId(column: unknown, id: string): boolean {
 /** Ordered upgrade steps per kind. The `from` of each step must equal the `to` of the step before it. */
 export const PIPELINES: Record<FileKind, UpgradeStep[]> = {
   item: [{ from: '1.0.0', to: '1.1.0', upgrade: itemTo110 }, { from: '1.1.0', to: '1.2.0', upgrade: itemTo120 }, { from: '1.2.0', to: '1.3.0', upgrade: itemTo130 }],
-  board: [{ from: '1.0.0', to: '1.1.0', upgrade: boardTo110 }, { from: '1.1.0', to: '1.2.0', upgrade: boardTo120 }],
+  board: [
+    { from: '1.0.0', to: '1.1.0', upgrade: boardTo110 },
+    { from: '1.1.0', to: '1.2.0', upgrade: boardTo120 },
+    { from: '1.2.0', to: '1.3.0', upgrade: boardTo130 },
+  ],
   feature: [],
 };
 

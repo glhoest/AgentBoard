@@ -78,9 +78,43 @@ describe('versions', () => {
     expect(ids(upgrade('board', { version: 1, name: 'b', columns: [col('todo'), col('needs-grilling')] }).value))
       .toEqual(['todo', 'needs-grilling']);
     const result = upgrade('board', { version: 1, name: 'b', columns: [col('backlog')] });
-    expect(result.value.columns).toEqual([col('backlog'), { id: 'needs-grilling', name: 'Needs grilling' }]);
-    expect(result.value.featureColumns).toEqual([{ id: 'planned', name: 'Planned' }, { id: 'active', name: 'Active' }, { id: 'done', name: 'Done' }]);
+    expect(result.value.columns).toEqual([
+      { id: 'backlog', name: 'backlog', collapsible: true, wipLimit: null },
+      { id: 'needs-grilling', name: 'Needs grilling', collapsible: false, wipLimit: null },
+    ]);
+    expect(result.value.featureColumns).toEqual([
+      { id: 'planned', name: 'Planned', collapsible: false, wipLimit: null },
+      { id: 'active', name: 'Active', collapsible: false, wipLimit: null },
+      { id: 'done', name: 'Done', collapsible: false, wipLimit: null },
+    ]);
     expect(Object.keys(result.value)).toEqual(['version', 'name', 'columns', 'featureColumns', 'fields']);
+  });
+
+  test('board 1.2.0 -> 1.3.0 adds collapsible (backlog/done true on board only) and wipLimit: null', () => {
+    const v120 = {
+      version: '1.2.0',
+      name: 'b',
+      columns: [{ id: 'backlog', name: 'Backlog' }, { id: 'todo', name: 'To do' }, { id: 'done', name: 'Done' }],
+      featureColumns: [{ id: 'planned', name: 'Planned' }, { id: 'done', name: 'Done' }],
+      fields: [],
+    };
+    const result = upgrade('board', v120);
+    expect(result.upgraded).toBe(true);
+    expect(result.value).toEqual({
+      version: '1.3.0',
+      name: 'b',
+      columns: [
+        { id: 'backlog', name: 'Backlog', collapsible: true, wipLimit: null },
+        { id: 'todo', name: 'To do', collapsible: false, wipLimit: null },
+        { id: 'done', name: 'Done', collapsible: true, wipLimit: null },
+      ],
+      featureColumns: [
+        { id: 'planned', name: 'Planned', collapsible: false, wipLimit: null },
+        { id: 'done', name: 'Done', collapsible: false, wipLimit: null },
+      ],
+      fields: [],
+    });
+    expect(() => upgrade('board', { ...v120, columns: [{ id: 'backlog', name: 'Backlog', collapsible: true }] })).toThrow('Invalid column');
   });
 
   test('the pipeline runs several steps in order, so a future major can transform data', () => {
