@@ -2156,6 +2156,17 @@ describe.skipIf(!ready)('board.html (bridge mode)', () => {
       await page.waitFor(`document.querySelector('.col[data-col="active"]').classList.contains('over-wip')`);
       expect(await page.eval(`document.querySelector('.col[data-col="active"] .count').textContent`)).toContain('2/1');
       await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (2/1)')`);
+      // Move f2 via feature editor into collapsed "planned" column -> restores focus to toggle and announces it.
+      await page.click('.col[data-col="planned"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="planned"]').classList.contains('collapsed')`)).toBe(true);
+      await page.click(`${cardSel(f2.id)} .card-title`);
+      await page.waitFor(`document.querySelector('#feature-editor').open`);
+      await page.eval(`(() => { const s = document.querySelector('#feature-status'); s.value = 'planned'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.click('#feature-form button[type="submit"]');
+      await page.waitFor(`!document.querySelector('#feature-editor').open`);
+      await page.waitFor(`document.activeElement === document.querySelector('.col[data-col="planned"] .col-toggle')`);
+      await page.waitFor(`document.querySelector('#live').textContent.includes('(column is collapsed)')`);
+      await page.click('.col[data-col="planned"] .col-toggle');
     } finally {
       for (const id of createdCards) rmSync(join(root, '.agentboard/items', id + '.json'), {force:true});
       for (const id of createdFeatures) rmSync(join(root, '.agentboard/features', id + '.json'), {force:true});

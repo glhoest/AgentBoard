@@ -2208,9 +2208,23 @@ function openFeature(id = null, status = null) {
   if (id && !feature) return;
   const dialog = $('#feature-editor'), form = $('#feature-form');
   const opener = document.activeElement;
-  const openerKey = opener?.dataset?.fk;
+  let closeFocusKey = opener?.dataset?.fk;
   dialog.onclose = () => {
-    if (!focusFk(openerKey) && opener?.isConnected) opener.focus();
+    if (!focusFk(closeFocusKey) && opener?.isConnected) opener.focus();
+  };
+  const finishDestination = (targetStatus, label, checkWip) => {
+    const collapsed = S.view === 'features' && isColumnCollapsedVisually(targetStatus);
+    if (collapsed) closeFocusKey = 'feature-toggle-' + targetStatus;
+    dialog.close();
+    const wip = checkWip ? overWipInfo('feature', targetStatus) : null;
+    if (wip) {
+      const msg = `${label} — feature column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`;
+      toast(msg, {kind:'warn'});
+      announce(collapsed ? `${msg.replace(/\.$/, '')} (column is collapsed).` : msg);
+    } else if (collapsed) {
+      const col = S.snap.config.featureColumns.find(c => c.id === targetStatus);
+      announce(`${label}${col ? ' to ' + col.name : ''} (column is collapsed).`);
+    }
   };
   clear(form);
   const title = h('input', {type:'text', id:'feature-title', value:feature?.title || '', required:true, maxlength:300});
@@ -2236,9 +2250,8 @@ function openFeature(id = null, status = null) {
   const archive = feature ? h('button', {type:'button', class:'btn', onclick:async () => {
     const restoring = feature.archived;
     if (await featureWrite(() => S.backend.patchFeature(feature.id, feature.revision, feature.hash, {archived:!feature.archived}), showError)) {
-      dialog.close();
-      const wip = restoring ? overWipInfo('feature', feature.status) : null;
-      if (wip) toast(`Restored ${feature.id} — feature column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`, {kind:'warn'});
+      if (restoring) finishDestination(feature.status, `Restored ${feature.id}`, true);
+      else dialog.close();
     }
   }}, feature.archived ? 'Restore' : 'Archive') : null;
   form.append(h('div', {class:'dlg-actions'}, archive, h('button', {type:'button', class:'btn', onclick:() => dialog.close()}, 'Close'), save));
@@ -2249,9 +2262,8 @@ function openFeature(id = null, status = null) {
     const statusChanged = !feature || feature.status !== changes.status;
     const ok = await featureWrite(() => feature ? S.backend.patchFeature(feature.id, feature.revision, feature.hash, changes) : S.backend.createFeature(changes), showError);
     if (ok) {
-      dialog.close();
-      const wip = statusChanged && !feature?.archived ? overWipInfo('feature', changes.status) : null;
-      if (wip) toast(`Feature column "${wip.col.name}" is over its WIP limit (${wip.count}/${wip.limit}).`, {kind:'warn'});
+      if (statusChanged && !feature?.archived) finishDestination(changes.status, feature ? `Moved ${feature.id}` : 'Created feature', true);
+      else dialog.close();
     }
   };
   dialog.showModal();
