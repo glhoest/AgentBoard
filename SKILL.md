@@ -41,6 +41,12 @@ Use `dependency-add CARD_ID DEPENDENCY_ID` and `dependency-remove CARD_ID DEPEND
 
 The graph's shared display settings are available through `--json graph-settings`; to replace them, pass the complete settings object to `graph-settings-set JSON --hash HASH`, using the literal `null` hash when no settings file exists. Read the hash first and reconcile conflicts. The graph uses temporary defaults and warns when its settings file is invalid or newer; update the skill or repair the file before changing settings.
 
+## Configuring columns
+
+Board columns (`columns`) and feature columns (`featureColumns`) live in `.agentboard/board.json` (`1.3.0`) in display order. Each column supports `id`, `name`, `collapsible` (boolean; desktop collapse/expand toggle, default `false` if omitted in hand-edited `1.3.0`), and `wipLimit` (`null` or positive integer `>= 1`; soft/advisory cap on active non-archived items, default `null` if omitted). Unknown column keys and invalid values are rejected. First column is the default for new items; last column is terminal/done (dependencies, `ready`, feature progress, auto feature status, and issue sync); `needs-grilling` and `in-progress`/`active` are optional ID conventions.
+
+Before replacing `.agentboard/board.json`, write the candidate file and run `validate --file CANDIDATE_PATH` (read-only; add `--strict` to treat warnings as failures). After editing in place, run `validate`. Never remove a column still referenced by any active or archived card or feature. Over-WIP writes succeed with a stderr warning (`--quiet` suppresses it).
+
 ## Custom fields
 
 Boards can carry their own scalar fields, for example story points. Define one with `field-add points --type number --name "Story points"` (types: `text`, `number`, `boolean`), list them with `fields`, rename with `field-edit`, and remove with `field-remove ID --yes` (this also deletes the values on all cards; without `--yes` it refuses while cards hold values). Set values with repeatable `--field ID=VALUE` on `create` or `edit`, and clear them with `edit --clear-field ID`. Values appear in the card JSON under `fields`. Filter with `list --field points=5` (exact; numbers compare numerically, text is whole-value and case-sensitive), `--field-min points=3 --field-max points=8` (inclusive), `--field-contains team=plat` (case-insensitive substring in text fields), `--has-field ID` and `--no-field ID`. All filters combine with AND. Misuse is an error, not an empty list. Do not edit field definitions in `board.json` by hand.

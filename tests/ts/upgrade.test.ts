@@ -79,7 +79,7 @@ describe('upgrade-on-read in the store and CLI', () => {
     const root = legacy();
     const bytes = boardText(root);
     const snap = store.snapshot(root, { persist: false });
-    expect(snap.config.version).toBe('1.2.0');
+    expect(snap.config.version).toBe('1.3.0');
     expect(snap.items.every(item => item.version === '1.3.0')).toBe(true);
     expect(boardText(root)).toBe(bytes);
     expect(file(root, A)).toBe(readFileSync(join(LEGACY, 'items', `${A}.json`), 'utf8'));
@@ -120,7 +120,7 @@ describe('upgrade-on-read in the store and CLI', () => {
     }
     expect(file(root, A)).toBe(newer);
 
-    writeFileSync(store.boardPath(root), boardText(root).replace('"version": "1.2.0"', '"version": "2.0.0"'));
+    writeFileSync(store.boardPath(root), boardText(root).replace('"version": "1.3.0"', '"version": "2.0.0"'));
     const shown = await run(root, 'show', IDS[1]);
     expect(shown.code).toBe(1);
     expect(shown.err).toContain('board.json format 2.0.0 was written by a newer AgentBoard');
@@ -177,7 +177,7 @@ describe('concurrent readers on an old board', () => {
     const lines = readFileSync(log, 'utf8').trim().split('\n').map(line => line.split(' ').slice(1).join(' ')).sort();
     expect(lines).toEqual([
       ...IDS.map(id => `${id}.json 1.0.0 1.3.0`),
-      'board.json 1.0.0 1.2.0',
+      'board.json 1.0.0 1.3.0',
     ].sort());
     assertFullyUpgraded(root);
   });
@@ -210,7 +210,7 @@ describe('upgrade-on-read in the bridge', () => {
     const headers = { Authorization: `Bearer ${bridge.token}`, 'Content-Type': 'application/json' };
     try {
       const snap = (await (await fetch(`${base}/api/board`, { headers })).json()) as any;
-      expect(snap.config.version).toBe('1.2.0');
+      expect(snap.config.version).toBe('1.3.0');
       expect(snap.config.columns.map((c: any) => c.id)).toContain('needs-grilling');
       expect(snap.items.map((item: any) => [item.version, item.thread, item.feature])).toEqual(IDS.map(() => ['1.3.0', [], null]));
       assertFullyUpgraded(root);
@@ -259,7 +259,7 @@ describe('board.json 1.1.0 upgrade', () => {
     existing.columns.push({ id: 'needs-grilling', name: 'Grill me' });
     writeFileSync(store.boardPath(other), JSON.stringify(existing, null, 2) + '\n');
     const columns = store.config(other).columns;
-    expect(columns.filter(c => c.id === 'needs-grilling')).toEqual([{ id: 'needs-grilling', name: 'Grill me' }]);
+    expect(columns.filter(c => c.id === 'needs-grilling')).toEqual([{ id: 'needs-grilling', name: 'Grill me', collapsible: false, wipLimit: null }]);
     expect(columns.at(-1)!.id).toBe('needs-grilling');
   });
 });

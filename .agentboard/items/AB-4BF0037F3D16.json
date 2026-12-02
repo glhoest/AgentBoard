@@ -1,0 +1,210 @@
+{
+  "version": "1.3.0",
+  "id": "AB-4BF0037F3D16",
+  "revision": 22,
+  "title": "Configurable board and feature columns",
+  "status": "in-progress",
+  "priority": "high",
+  "assignee": "orchestrator",
+  "labels": [
+    "feature"
+  ],
+  "description": "Allow configuring board columns and feature columns inline in .agentboard/board.json (version 1.3.0) with ordering, per-column desktop collapsibility, and soft/advisory WIP limits. Preserve the current column setup as default for new and upgraded boards. Provide a read-only CLI validate command that detects schema errors, columns/fields in use that were removed (across active and archived cards/features), corrupt files, and risky configuration warnings.",
+  "acceptanceCriteria": [
+    {
+      "text": "Bump board.json to 1.3.0 with per-column collapsible (boolean) and wipLimit (positive integer >= 1 or null) on both columns and featureColumns; upgrade-on-read in CLI, bridge, and board.html direct mode preserves current defaults (board backlog/done collapsible: true, all others false, wipLimit: null).",
+      "done": true
+    },
+    {
+      "text": "Hand-edited board.json 1.3.0 allows omitting collapsible (defaults to false) and wipLimit (defaults to null) while strictly rejecting unknown keys and invalid values; init and upgrade-on-read write canonical 4-key column objects.",
+      "done": true
+    },
+    {
+      "text": "Soft/advisory WIP limits count non-archived cards/features per column regardless of UI filters; CLI writes emit a stderr warning (not an error, suppressed by --quiet) when a column exceeds wipLimit without changing stdout JSON or exit code.",
+      "done": true
+    },
+    {
+      "text": "Web UI renders configured column order, per-column desktop collapsibility for both board and feature columns (in-memory state until reload; narrow screens stay collapsible for all columns), and WIP limit counts plus accessible over-limit warnings (including when collapsed).",
+      "done": true
+    },
+    {
+      "text": "Read-only CLI validate [--file PATH] [--strict] returns {valid, errors, warnings}, catches removed in-use columns across all active and archived cards/features (listing all affected IDs), removed fields in use, and corrupt files (exit 1), and warns on 1-column lists, over-WIP columns, missing needs-grilling, and (--file) terminal/first column changes (exit 0, or exit 1 with --strict).",
+      "done": true
+    },
+    {
+      "text": "Keep positional and optional-ID special column roles (first=default, last=terminal/done, optional needs-grilling and in-progress/active); document contract, update format snapshots, refresh vendored skill, dogfood locally, and pass full bun test including Chrome UI tests.",
+      "done": true
+    }
+  ],
+  "notes": "",
+  "createdAt": "2026-12-01T15:07:32.775Z",
+  "updatedAt": "2026-12-01T23:55:55.578Z",
+  "archived": false,
+  "feature": null,
+  "thread": [
+    {
+      "id": "TH-861E7655EA54",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "Config location & versioning: Should we extend the existing columns and featureColumns arrays in .agentboard/board.json (adding optional per-column settings like collapsible and wipLimit) and bump board.json from 1.2.0 to 1.3.0 with standard upgrade-on-read (filling defaults so backlog/done stay collapsible and all other columns default to non-collapsible, wipLimit: null)?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:08:11.631Z",
+      "updatedAt": "2026-12-01T15:08:11.631Z"
+    },
+    {
+      "id": "TH-1392BFAC6316",
+      "kind": "answer",
+      "author": "human",
+      "body": "Yes: extend columns and featureColumns inline in .agentboard/board.json and bump board.json to 1.3.0 with standard upgrade-on-read (filling defaults so backlog/done stay collapsible and all other columns default to non-collapsible and wipLimit: null).",
+      "replyTo": "TH-861E7655EA54",
+      "createdAt": "2026-12-01T15:15:28.821Z",
+      "updatedAt": "2026-12-01T15:15:28.821Z"
+    },
+    {
+      "id": "TH-FA5CFB96A5B9",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "Collapsibility semantics: Should collapsibility be a single boolean 'collapsible' per column (controls whether desktop shows the collapse/expand toggle, always starting expanded in-memory, applying to both board and feature columns; narrow screens stay collapsible for all columns), or should config also control initial collapsed state on page load?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:15:28.870Z",
+      "updatedAt": "2026-12-01T15:15:28.870Z"
+    },
+    {
+      "id": "TH-54755B0DBDBB",
+      "kind": "answer",
+      "author": "human",
+      "body": "Single boolean collapsible per column: controls whether desktop shows the collapse/expand toggle (default true for board backlog & done, false elsewhere including default feature columns; applies to both board and feature columns; starts expanded in-memory until reload; narrow screens keep all columns collapsible).",
+      "replyTo": "TH-FA5CFB96A5B9",
+      "createdAt": "2026-12-01T15:16:36.558Z",
+      "updatedAt": "2026-12-01T15:16:36.558Z"
+    },
+    {
+      "id": "TH-565A09470F5F",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "WIP limit behavior: Should wipLimit (positive integer >= 1 or null, counting non-archived items in the column regardless of UI filters, for both board and feature columns) be soft/advisory (allow writes, warn visually in UI and on CLI stderr/validation) or hard/blocking (reject writes that exceed wipLimit)?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:16:36.609Z",
+      "updatedAt": "2026-12-01T15:16:36.609Z"
+    },
+    {
+      "id": "TH-F4BA0DE4B294",
+      "kind": "answer",
+      "author": "human",
+      "body": "Soft / advisory WIP limits: writes succeed (exit 0, stdout JSON unchanged), CLI emits a warning (not an error) on stderr when a column exceeds wipLimit (suppressed by --quiet), CLI validation reports over-limit columns as warnings, and UI displays count/limit and over-limit warning styling. Counts non-archived items in the column regardless of UI filters, for both board and feature columns.",
+      "replyTo": "TH-565A09470F5F",
+      "createdAt": "2026-12-01T15:21:50.179Z",
+      "updatedAt": "2026-12-01T15:21:50.179Z"
+    },
+    {
+      "id": "TH-63E29232FC8E",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "Special column roles: Today, first column is the default for new items, last column is terminal/done (dependencies, ready, feature progress, auto feature status, issue sync), needs-grilling is an optional ID for grill, and in-progress/active is an optional ID heuristic for auto feature status. Should we keep these positional + optional ID conventions (no new role field) and document/warn on them in validation, or add an explicit role field to columns?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:21:50.228Z",
+      "updatedAt": "2026-12-01T15:21:50.228Z"
+    },
+    {
+      "id": "TH-E2DDED6204B9",
+      "kind": "answer",
+      "author": "human",
+      "body": "Keep positional + optional ID conventions (no new role field): first column = default for new items, last column = terminal/done (dependencies, ready, feature progress, auto feature status, issue sync), needs-grilling optional for grill, in-progress/active optional heuristic for auto feature status. Document clearly and warn in CLI validation (e.g., 1-column board where first = done, or missing needs-grilling).",
+      "replyTo": "TH-63E29232FC8E",
+      "createdAt": "2026-12-01T15:23:01.762Z",
+      "updatedAt": "2026-12-01T15:23:01.762Z"
+    },
+    {
+      "id": "TH-8DF588713693",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "Hand-edited column JSON strictness: In board.json 1.3.0, init and upgrade-on-read write canonical {id, name, collapsible, wipLimit}. When an agent hand-edits board.json to add a column, should collapsible (default false) and wipLimit (default null) be optional to omit while still strictly rejecting unknown keys (catching typos like wip_limit or collapsable), or should all 4 keys be required on every column?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:23:01.813Z",
+      "updatedAt": "2026-12-01T15:23:01.813Z"
+    },
+    {
+      "id": "TH-2918E86C6DDF",
+      "kind": "answer",
+      "author": "human",
+      "body": "Optional on hand-edited 1.3.0 columns: omitting collapsible defaults to false and omitting wipLimit defaults to null, while unknown keys and invalid types are strictly rejected; init and upgrade-on-read still write all 4 canonical keys.",
+      "replyTo": "TH-8DF588713693",
+      "createdAt": "2026-12-01T15:24:09.268Z",
+      "updatedAt": "2026-12-01T15:24:09.268Z"
+    },
+    {
+      "id": "TH-5262250A4F06",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "CLI validation semantics: Should we add a read-only 'validate [--file PATH] [--strict]' command returning {valid, errors, warnings} that (a) fails (exit 1) on schema errors, any card/feature (active or archived) referencing a removed column, removed fields in use, or corrupt files — listing all affected IDs — (b) warns (exit 0, or exit 1 with --strict) on 1-column boards, over-WIP columns, missing needs-grilling, and (with --file) changing the terminal/first column ID?",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:24:09.317Z",
+      "updatedAt": "2026-12-01T15:24:09.317Z"
+    },
+    {
+      "id": "TH-227555EF02AA",
+      "kind": "answer",
+      "author": "human",
+      "body": "Read-only validate [--file PATH] [--strict] returning {valid, errors, warnings}: errors (exit 1) for schema issues, any active/archived card or feature referencing a removed column, removed fields in use, or corrupt files (listing all affected IDs); warnings (exit 0, or exit 1 with --strict) for 1-column boards, over-WIP columns, missing needs-grilling, and (with --file) changing the terminal/first column ID.",
+      "replyTo": "TH-5262250A4F06",
+      "createdAt": "2026-12-01T15:25:52.573Z",
+      "updatedAt": "2026-12-01T15:25:52.573Z"
+    },
+    {
+      "id": "TH-EAE4FFCE2271",
+      "kind": "question",
+      "author": "orchestrator",
+      "body": "Scope confirmation: Confirm out-of-scope boundaries (no UI column editor, no CLI column-mutation commands since agents hand-edit board.json and run validate, no configurable issue-tracker stages) and confirm we have reached shared understanding to begin implementation.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T15:25:52.626Z",
+      "updatedAt": "2026-12-01T15:25:52.626Z"
+    },
+    {
+      "id": "TH-2B53AC38E686",
+      "kind": "answer",
+      "author": "human",
+      "body": "Confirmed: shared understanding reached. Out of scope: UI column editor, CLI column-mutation commands, and configurable issue-tracker stages. Proceed with implementation, docs, tests, dogfooding, Sol+Opus review, Sonnet UX QA, Terra re-reviews, and PR merge once only nits remain.",
+      "replyTo": "TH-EAE4FFCE2271",
+      "createdAt": "2026-12-01T23:13:39.356Z",
+      "updatedAt": "2026-12-01T23:13:39.356Z"
+    },
+    {
+      "id": "TH-E460A2EF1099",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Implementation complete: board.json 1.3.0 with per-column collapsible and wipLimit, upgrade-on-read (CLI/bridge/direct mode), soft WIP stderr warnings and UI indicators, read-only validate [--file] [--strict], docs/ADR/glossary, format snapshots, unit/integration/UI tests, and 4 representative screenshots. Running full verification before Sol+Opus review and Sonnet UX QA.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:28:44.203Z",
+      "updatedAt": "2026-12-01T23:28:44.203Z"
+    },
+    {
+      "id": "TH-36BFEB00619A",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Triaged Sol + Opus code reviews and Sonnet UX QA. Fixed all valid material findings: (1) direct-mode 1.2.0->1.3.0 canonical top-level key order byte-parity with CLI; (2) shared quickPatch/featureWrite merged WIP toast (including quick Restore, no stacked toasts); (3) validate is strictly read-only without lock creation or update-check cache writes and handles damaged/non-directory board subdirs in JSON errors; (4) WIP warnings computed inside the mutation lock, isolated from corrupt unrelated features, and emitted only for features whose status actually changed; (5) extracted formatColumnCount helper in board.html and deduplicated validate.ts with union ValidationCode and renamed validateBoardFiles; (6) restored keyboard focus to collapsed column toggle + live announcement on moves into collapsed columns; (7) prevented long column names from overflowing mobile select.move and enforced 44x44px mobile tap targets + collapsed mobile min-height:0. Pushed back on Opus nits: kept feature-column positional role warnings on --file, feature drag-over drop-ok feedback for collapsed targets, non-blocking graph-settings contract, and docs/column-screenshots for PR review. Launching full bun test and Terra light re-review.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:45:53.259Z",
+      "updatedAt": "2026-12-01T23:45:53.259Z"
+    },
+    {
+      "id": "TH-B548A46F1736",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Terra light re-review round 1 found 0 Standards issues and 1 Spec material issue: feature editor saves/restores into a collapsed feature column did not restore focus to the column toggle or announce (column is collapsed). Fixed in openFeature() with finishDestination() and covered in tests/ui.test.ts. Running full bun test and Terra round 2.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:51:59.567Z",
+      "updatedAt": "2026-12-01T23:51:59.567Z"
+    },
+    {
+      "id": "TH-9CAE0951E9B1",
+      "kind": "comment",
+      "author": "orchestrator",
+      "body": "Terra round 2 confirmed the feature-editor collapsed-destination fix holds without regressions. Pushed back on Terra round 2's two newly raised items: (1) rejecting unknown column keys matches README strict-reader contract, pre-existing direct-mode validation, and Q5 (TH-2918E86C6DDF); (2) scoping WIP stderr warnings to column-entering writes (create/move/restore/auto-feature) rather than metadata edits (--title/--notes/claim) avoids noisy stderr spam (clarified explicitly in README). Full bun test on 8e3a32c passed: 335 pass, 0 fail (5,322 assertions across 24 files). Opening PR against main.",
+      "replyTo": null,
+      "createdAt": "2026-12-01T23:55:55.578Z",
+      "updatedAt": "2026-12-01T23:55:55.578Z"
+    }
+  ],
+  "fields": {},
+  "dependencies": []
+}

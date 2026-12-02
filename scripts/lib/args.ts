@@ -30,6 +30,7 @@ export type Command =
   | { cmd: 'thread'; id: string }
   | { cmd: 'questions' }
   | { cmd: 'grill'; id: string | null }
+  | { cmd: 'validate'; file: string | null; strict: boolean }
   | { cmd: 'update'; force: boolean; version: string | null }
   | { cmd: 'experiment'; pr: string; target: string | null; acceptHead: string | null; noUpdate: boolean }
   | { cmd: 'issues' }
@@ -86,6 +87,7 @@ const specs: Record<string, [string, string][]> = {
   thread: [['id', 'pos']],
   questions: [],
   grill: [['id', 'pos']],
+  validate: [['file', 'str'], ['strict', 'bool']],
   update: [['version', 'pos'], ['force', 'bool']],
   experiment: [['pr', 'pos'], ['target', 'str'], ['accept-head', 'str'], ['no-update', 'bool']],
   serve: [['port', 'int'], ['ui', 'str']],
@@ -109,6 +111,7 @@ const summaries: Record<string, string> = {
   thread: 'Print the thread of a card',
   questions: 'List open questions on non-archived cards',
   grill: 'Print a grilling brief for cards in Needs grilling',
+  validate: 'Validate board configuration, cards, features and issues without modifying files',
   fields: 'List custom field definitions and how many cards use each',
   'graph-settings': 'Read shared graph settings and their hash',
   'graph-settings-set': 'Save complete graph settings JSON with --hash (use null for an absent file)',
@@ -132,7 +135,7 @@ function helpText(command?: string): string {
     const lines = Object.entries(summaries).map(([name, text]) => `    ${name.padEnd(20)}${text}`);
     return `${usage}\n\nFile-backed agent board. Bun runtime.\n\npositional arguments:\n  {${commands.join(',')}}\n${lines.join('\n')}\n\n` +
       'options:\n  -h, --help            show this help message and exit\n  --root ROOT           Project root (otherwise discover upward)\n' +
-      '  --json                Machine-readable output\n  --quiet               Suppress notices and automatic update checks';
+      '  --json                Machine-readable output\n  --quiet               Suppress notices, advisory warnings and automatic update checks';
   }
   const args = specs[command];
   const positional = args.filter(([, type]) => type === 'pos').map(([key]) => optionalPositional.has(command) ? `[${key}]` : key);

@@ -239,12 +239,14 @@ describe('upgrade from 1.1.0', () => {
     const board = JSON.parse(readFileSync(store.boardPath(root), 'utf8'));
     const item = JSON.parse(readFileSync(store.itemPath(root, card.id), 'utf8'));
     const { fields: _b, ...oldBoard } = board;
+    oldBoard.columns = oldBoard.columns.map(({ id, name }: any) => ({ id, name }));
+    oldBoard.featureColumns = oldBoard.featureColumns.map(({ id, name }: any) => ({ id, name }));
     const { fields: _i, dependencies: _d, ...oldItem } = item;
     writeFileSync(store.boardPath(root), JSON.stringify({ ...oldBoard, version: '1.1.0' }, null, 2) + '\n');
     writeFileSync(store.itemPath(root, card.id), JSON.stringify({ ...oldItem, version: '1.1.0' }, null, 2) + '\n');
     const shown = cli(root, 'show', card.id).json();
     expect(shown).toEqual({ ...item, fields: {} });
-    expect(JSON.parse(readFileSync(store.boardPath(root), 'utf8'))).toMatchObject({ version: '1.2.0', fields: [] });
+    expect(JSON.parse(readFileSync(store.boardPath(root), 'utf8'))).toMatchObject({ version: '1.3.0', fields: [] });
     expect(readFileSync(store.itemPath(root, card.id), 'utf8')).toContain('"fields": {}');
     expect(readdirSync(join(root, '.agentboard', 'items'))).toEqual([`${card.id}.json`]);
   });

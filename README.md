@@ -95,7 +95,7 @@ Replace the example IDs with the IDs that `create` and `ask` return. Global flag
 
 Output is JSON, and `--json` makes it compact. `grill` is the exception: it prints plain text unless you pass `--json`. Errors go to stderr. Exit code 1 means a failure, and exit code 2 means a conflict or a usage error. `--` ends the options, so text that starts with `-` can follow it.
 
-Commands: `init [path]`, `setup [path]`, `list [--all] [--status S] [--assignee A] [--feature ID] [field filters]`, `show ID`, `create TITLE …`, `edit ID …`, `move ID STATUS`, `claim ID ASSIGNEE` and `serve [--port P] [--ui FILE]`.
+Commands: `init [path]`, `setup [path]`, `validate [--file PATH] [--strict]`, `list [--all] [--status S] [--assignee A] [--feature ID] [field filters]`, `show ID`, `create TITLE …`, `edit ID …`, `move ID STATUS`, `claim ID ASSIGNEE` and `serve [--port P] [--ui FILE]`.
 
 ### Running from a nested directory
 
@@ -163,9 +163,9 @@ type Item = { version: '1.3.0'; id: string; revision: number; title: string; sta
  priority: Priority; assignee: string | null; labels: string[]; description: string;
  acceptanceCriteria: Criterion[]; notes: string; createdAt: string; updatedAt: string; archived: boolean;
  feature: string | null; thread: Entry[]; fields: Record<string, string | number | boolean>; dependencies: string[] };
-type Column = { id: string; name: string };
+type Column = { id: string; name: string; collapsible: boolean; wipLimit: number | null };
 type FieldDef = { id: string; name: string; type: 'text' | 'number' | 'boolean' };
-type Board = { version: '1.2.0'; name: string; columns: Column[]; featureColumns: Column[]; fields: FieldDef[] };
+type Board = { version: '1.3.0'; name: string; columns: Column[]; featureColumns: Column[]; fields: FieldDef[] };
 type Feature = { version: '1.0.0'; id: string; revision: number; title: string; status: string; description: string; createdAt: string; updatedAt: string; archived: boolean };
 type Snapshot = { config: Board; items: Item[]; features: Feature[]; hashes: Record<string, string> };
 type Changes = Partial<Pick<Item, 'title' | 'status' | 'priority' | 'assignee' | 'labels' | 'description' | 'acceptanceCriteria' | 'notes' | 'archived' | 'feature' | 'fields' | 'dependencies'>>;
@@ -195,11 +195,27 @@ Direct folder mode validates links against its current snapshot, but cannot take
 
 ### Board and columns
 
-`board.json` has exactly the five keys shown in `Board`. Column IDs are unique lowercase slugs matching `^[a-z][a-z0-9-]{0,39}$`. The first column is the default for new cards. `init` creates the columns backlog, needs-grilling ("Needs grilling"), todo, in-progress, blocked and done.
+`board.json` has exactly the five keys shown in `Board`. Column order is the array order in `board.json`. Column IDs are unique lowercase slugs matching `^[a-z][a-z0-9-]{0,39}$`, and names must be non-blank strings. Each column also carries:
 
-`featureColumns` follow the same rules and hold feature statuses only. They default to planned, active and done.
+- `collapsible`: boolean. On desktop (`>= 721px`), columns with `collapsible: true` show a collapse/expand toggle (starting expanded; state is kept in memory until reload, not written to disk). On narrow screens (`<= 720px`), all columns remain collapsible. Applies to both board columns and feature columns.
+- `wipLimit`: `null` or a positive integer (`>= 1`). WIP limits are **soft/advisory** and count non-archived items (cards for `columns`, features for `featureColumns`) in that column, independent of UI search or archive filters. Writes that create, move, or restore a non-archived item into a column exceeding its WIP limit still succeed (exit 0, unchanged JSON stdout); the CLI prints a warning to stderr (suppressed by `--quiet`), `validate` reports a warning, and the web UI highlights the column and count badge (including when collapsed) and shows a non-blocking warning toast. Unrelated metadata edits (such as title, notes, claims, or thread entries) do not re-emit WIP warnings.
 
-Only edit `board.json` while no writers are running. Never remove a column that is in use, including a feature column that a feature uses. If you do, reads and feature moves fail with an error that names the feature ID and status.
+`init` writes canonical four-key column objects: `columns` defaults to `backlog` (`collapsible: true`), `needs-grilling` ("Needs grilling"), `todo`, `in-progress`, `blocked`, and `done` (`collapsible: true`); `featureColumns` defaults to `planned`, `active`, and `done` (all `collapsible: false`); all default `wipLimit` values are `null`. When hand-editing `board.json` `1.3.0`, omitting `collapsible` defaults to `false` and omitting `wipLimit` defaults to `null`, while unknown column keys and invalid values are strictly rejected.
+
+Special column roles are positional or optional by ID:
+
+- **First column** (`columns[0]`, `featureColumns[0]`): default status for new cards and features when `--status` is omitted.
+- **Last column** (`columns.at(-1)`, `featureColumns.at(-1)`): terminal/done status. For board columns, it determines dependency satisfaction, `ready` exclusion, feature progress, automatic feature completion, and linked issue closing/reopening.
+- **`needs-grilling`** (optional ID): used by `grill` when called without a card ID, and highlighted in the UI.
+- **`in-progress` and `active`** (optional IDs): heuristic for automatic feature status; otherwise proportional mapping by column order is used.
+
+Only edit `board.json` while no writers are running, and never remove a column that is still referenced by any card or feature (active or archived). Use the read-only `validate [--file PATH] [--strict]` command to check the board before or after editing:
+
+- Without `--file`, `validate` checks the current `.agentboard/board.json`, all cards, features, and issues without taking the board lock, creating `.agentboard.lock`, or modifying/upgrading any file on disk (optional `graph-settings.json` remains non-blocking and is checked by `graph-settings`).
+- With `--file PATH`, `validate` checks a candidate `board.json` against the existing cards and features before overwriting `.agentboard/board.json`, and also compares positional roles against the current `board.json`.
+- Output is JSON `{ valid, errors, warnings }`. Exit code is `0` when `errors` is empty (and `warnings` is empty if `--strict` is passed), and `1` otherwise.
+- **Errors**: malformed JSON, unsupported/newer version, unknown keys, invalid column definitions, any active or archived card or feature referencing a missing column (listing all affected IDs), removed custom fields still in use, or corrupt item/feature/issue files.
+- **Warnings**: a single-column `columns` or `featureColumns` list (first equals terminal/done), active counts exceeding `wipLimit`, missing `needs-grilling`, and (with `--file`) changing the first (default) or last (terminal/done) column ID.
 
 ### Custom fields
 
@@ -264,6 +280,7 @@ When the CLI or bridge reads an older file, it upgrades the file on the spot:
 
 Upgrades so far:
 
+- `board.json` 1.2.0 to 1.3.0 adds `collapsible` (`true` for board `backlog` and `done`, `false` for all other board columns and all feature columns) and `wipLimit: null` to every column.
 - Cards 1.2.0 to 1.3.0 append `dependencies: []`.
 - Cards 1.1.0 to 1.2.0 append `fields: {}`. `board.json` 1.1.0 to 1.2.0 appends `fields: []`.
 - Cards 1.0.0 to 1.1.0 append `feature: null` and `thread: []`.
@@ -372,7 +389,7 @@ Notes on direct mode and the UI:
 - Graph display settings are shared in `.agentboard/graph-settings.json`; an absent file uses the defaults. The versioned file stores orientation, layout, unlinked-card visibility and optional card fields. The bridge checks its SHA-256 hash under the board lock before saving. Direct mode checks before writing but cannot make that check atomic with its write. Older AgentBoard copies ignore this separate file.
 - Invalid or newer graph settings produce a visible warning and temporary defaults; saves remain disabled until the file is repaired or the installed copy is updated. The file is not overwritten automatically.
 - Agents can read the settings and hash with `graph-settings`, and save a complete settings JSON object with `graph-settings-set JSON --hash HASH` (use the literal `null` as the hash when the file is absent). Optional field names are `assignee`, `priority`, `labels`, `feature`, or `field:<custom-field-id>`.
-- Use the column arrows to collapse Backlog or Done on desktop (any column on narrow screens). Counts still reflect the current filters; expand a column to see its cards. Collapse choices last until the page is reloaded and are not written to the board.
+- Use the column arrows to collapse any column configured with `collapsible: true` on desktop (board or feature view; `backlog` and `done` on the board by default), or any column on narrow screens. Counts reflect the current filters and active WIP limits; expand a column to see its cards. Collapse choices last until the page is reloaded and are not written to the board.
 - When issue files exist, direct mode refuses work-card status changes and restoration of archived cards. Use the bridge so linked issues follow work completion and reopening. Issue submission and evidence also require the bridge.
 - Direct mode cannot create a feature file exclusively, because the browser file API has no atomic exclusive create. A second check that the file does not exist makes the race window smaller.
 - The CLI rejects cards with an unknown status, so you cannot compare their progress against CLI output.

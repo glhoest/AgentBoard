@@ -28,6 +28,8 @@ export const FEATURE_WRITABLE: string[] = ['title', 'status', 'description', 'ar
 export const ENTRY_KEYS = ['id', 'kind', 'author', 'body', 'replyTo', 'createdAt', 'updatedAt'] as const;
 /** board.json keys in on-disk order. */
 export const BOARD_KEYS = ['version', 'name', 'columns', 'featureColumns', 'fields'] as const;
+/** Column keys in on-disk order (`collapsible` and `wipLimit` may be omitted in hand-edited 1.3.0 files). */
+export const COLUMN_KEYS = ['id', 'name', 'collapsible', 'wipLimit'] as const;
 /**
  * Fields that create/edit (CLI) and POST/PATCH (bridge) may set. The thread only changes through thread commands.
  * Over the bridge `fields` replaces the card's whole custom-values object; the CLI patches single values.
@@ -51,7 +53,7 @@ export type Item = {
   notes: string; createdAt: string; updatedAt: string; archived: boolean;
   feature: string | null; thread: Entry[]; fields: Record<string, FieldValue>; dependencies: string[];
 };
-export type Column = { id: string; name: string };
+export type Column = { id: string; name: string; collapsible: boolean; wipLimit: number | null };
 export type Board = { version: string; name: string; columns: Column[]; featureColumns: Column[]; fields: FieldDef[] };
 export type Feature = { version: string; id: string; revision: number; title: string; status: string; description: string; createdAt: string; updatedAt: string; archived: boolean };
 export type FeatureChanges = Partial<Pick<Feature, 'title' | 'status' | 'description' | 'archived'>>;

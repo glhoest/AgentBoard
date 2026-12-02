@@ -13,6 +13,7 @@ import { buildFieldChange, buildFieldFilter, hasValue } from './lib/fields';
 import { BoardError, Conflict, type Changes, type Entry, type Item, type FeatureChanges } from './lib/types';
 import { NEEDS_GRILLING } from './lib/versions';
 import { readGraphSettings, saveGraphSettings } from './lib/graph-settings';
+import { validateBoardFiles } from './lib/validate';
 
 export function formatJson(value: unknown, indent?: number): string {
   if (indent !== undefined) return JSON.stringify(value, null, indent);
@@ -138,6 +139,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
 
   const args = parsed.args;
   let code = 0;
+  const warnings = args.quiet ? undefined : [];
   try {
     let result: unknown;
     let text: string | null = null;
@@ -166,7 +168,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           result = issues.addEvidence(root, args.id, args.revision, args.body);
           break;
         case 'issue-promote':
-          result = issues.promoteIssue(root, args.id, args.revision, args.workItem);
+          result = issues.promoteIssue(root, args.id, args.revision, args.workItem, { warnings });
           break;
         case 'issue-edit': {
           const changes: issues.IssueChanges = {};
@@ -247,7 +249,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.criterion?.length) values.acceptanceCriteria = args.criterion.map(text => ({ text, done: false }));
           const change = buildFieldChange(store.config(root).fields, args.field, null);
           if (change) values.fields = change.set;
-          result = store.create(root, values);
+          result = store.create(root, values, { warnings });
           break;
         }
         case 'edit': {
@@ -268,14 +270,14 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.labelsJson !== null) changes.labels = JSON.parse(args.labelsJson);
           if (args.criteriaJson !== null) changes.acceptanceCriteria = JSON.parse(args.criteriaJson);
           const fieldChange = buildFieldChange(store.config(root).fields, args.field, args.clearField);
-          result = store.update(root, args.id, args.revision, changes, { fieldChange });
+          result = store.update(root, args.id, args.revision, changes, { fieldChange, warnings });
           break;
         }
         case 'feature-create': {
           const values: FeatureChanges = { title: args.title };
           if (args.status !== null) values.status = args.status;
           if (args.description !== null) values.description = args.description;
-          result = store.createFeature(root, values);
+          result = store.createFeature(root, values, { warnings });
           break;
         }
         case 'feature-edit': {
@@ -285,11 +287,11 @@ export function main(argv: string[], io: Io = consoleIo): number {
           if (args.status !== null) changes.status = args.status;
           if (args.description !== null) changes.description = args.description;
           if (args.archive || args.unarchive) changes.archived = args.archive;
-          result = store.updateFeature(root, args.id, args.revision, changes);
+          result = store.updateFeature(root, args.id, args.revision, changes, { warnings });
           break;
         }
         case 'feature-move':
-          result = store.updateFeature(root, args.id, args.revision, { status: args.status });
+          result = store.updateFeature(root, args.id, args.revision, { status: args.status }, { warnings });
           break;
         case 'feature-show': {
           const snap = store.snapshot(root);
@@ -311,7 +313,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           break;
         }
         case 'move':
-          result = store.update(root, args.id, args.revision, { status: args.status });
+          result = store.update(root, args.id, args.revision, { status: args.status }, { warnings });
           break;
         case 'claim':
           result = store.update(root, args.id, args.revision, { assignee: args.assignee }, { claim: true });
@@ -347,12 +349,19 @@ export function main(argv: string[], io: Io = consoleIo): number {
           else text = grillBrief(cards, args.id !== null);
           break;
         }
+        case 'validate': {
+          const report = validateBoardFiles(root, { file: args.file });
+          result = report;
+          if (!report.valid || (args.strict && report.warnings.length > 0)) code = 1;
+          break;
+        }
         case 'serve':
           startBridge(root, args.port, args.ui ?? join(dirname(import.meta.path), 'board.html'));
           return 0;
       }
     }
     io.out(text ?? formatJson(result, args.json ? undefined : 2));
+    for (const warning of warnings ?? []) io.err(warning);
   } catch (error) {
     io.err(`Error: ${error instanceof Error ? error.message : String(error)}`);
     code = error instanceof Conflict ? 2 : 1;
@@ -393,7 +402,7 @@ if (import.meta.main) {
       process.exit(0);
     } catch (error) { console.error(`Update failed: ${error instanceof Error ? error.message : String(error)}`); process.exit(1); }
   }
-  if (parsed.kind === 'ok' && !noUpdate && !parsed.args.quiet && skill.endsWith(join('.agents', 'skills', 'agentboard'))) {
+  if (parsed.kind === 'ok' && !noUpdate && !parsed.args.quiet && parsed.args.cmd !== 'validate' && skill.endsWith(join('.agents', 'skills', 'agentboard'))) {
     const notice = await updateNotice(skill);
     if (notice) console.error(notice);
   }

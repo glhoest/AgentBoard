@@ -2028,6 +2028,155 @@ describe.skipIf(!ready)('board.html (bridge mode)', () => {
     expect(await page.eval(`document.querySelector('${toggle}').getAttribute('aria-expanded')`)).toBe('true');
   });
 
+  test('configurable board and feature columns: order, desktop collapsibility and soft WIP limits', async () => {
+    const boardPath = join(root, '.agentboard/board.json');
+    const origBoard = readFileSync(boardPath, 'utf8');
+    const createdCards: string[] = [];
+    const createdFeatures: string[] = [];
+    try {
+      const cfg = JSON.parse(origBoard);
+      const custom = {
+        ...cfg,
+        columns: [
+          { id: 'backlog', name: 'Backlog', collapsible: false, wipLimit: null },
+          { id: 'needs-grilling', name: 'Needs grilling', collapsible: false, wipLimit: null },
+          { id: 'todo', name: 'To do', collapsible: false, wipLimit: 2 },
+          { id: 'in-progress', name: 'In progress', collapsible: true, wipLimit: 1 },
+          { id: 'blocked', name: 'Blocked', collapsible: false, wipLimit: null },
+          { id: 'done', name: 'Done', collapsible: true, wipLimit: null },
+        ],
+        featureColumns: [
+          { id: 'planned', name: 'Planned', collapsible: true, wipLimit: null },
+          { id: 'active', name: 'Active', collapsible: false, wipLimit: 1 },
+          { id: 'done', name: 'Done', collapsible: true, wipLimit: null },
+        ],
+      };
+      writeFileSync(boardPath, JSON.stringify(custom, null, 2) + '\n');
+      const c1 = cliJson('create', 'WIP active 1', '--status', 'in-progress');
+      const c2 = cliJson('create', 'WIP active 2', '--status', 'in-progress');
+      const cArch = cliJson('create', 'WIP archived', '--status', 'in-progress');
+      cliJson('edit', cArch.id, '--archive');
+      const cTodo = cliJson('create', 'WIP mover', '--status', 'todo');
+      createdCards.push(c1.id, c2.id, cArch.id, cTodo.id);
+      const f1 = cliJson('feature-create', 'Feature WIP 1', '--status', 'active');
+      const f2 = cliJson('feature-create', 'Feature WIP 2', '--status', 'planned');
+      const fArch = cliJson('feature-create', 'Feature archived', '--status', 'active');
+      cliJson('feature-edit', fArch.id, '--archive');
+      createdFeatures.push(f1.id, f2.id, fArch.id);
+
+      await page.goto(base + '/?config-cols#token=' + token);
+      await page.waitFor(hasCard('WIP active 2'));
+      // Desktop collapsibility follows board.json (backlog false, in-progress true, done true).
+      expect(await page.eval(`getComputedStyle(document.querySelector('.col[data-col="backlog"] .col-toggle')).display`)).toBe('none');
+      expect(await page.eval(`getComputedStyle(document.querySelector('.col[data-col="in-progress"] .col-toggle')).display`)).not.toBe('none');
+      // Over-WIP count ignores archived cards (2 active / limit 1 -> over-wip).
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('over-wip')`)).toBe(true);
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"] .count').textContent`)).toContain('2/1');
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"] .wip-badge')?.textContent`)).toBe('Over WIP');
+      // Filtering does not clear over-WIP status.
+      await page.type('#q', 'no-matching-wip-xyz');
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .count').textContent.includes('0 · 2/1')`);
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('over-wip')`)).toBe(true);
+      await page.click('#f-clear');
+      // Collapsing in-progress keeps over-wip styling and count visible.
+      await page.click('.col[data-col="in-progress"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('collapsed')`)).toBe(true);
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('over-wip')`)).toBe(true);
+      await page.click('.col[data-col="in-progress"] .col-toggle');
+      // Moving another card into in-progress succeeds and shows merged advisory warning toast.
+      await page.eval(`(() => { const s = document.querySelector(${JSON.stringify(cardSel(cTodo.id) + ' select.move')}); s.value = 'in-progress'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .count').textContent.includes('3/1')`);
+      await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (3/1)')`);
+      // Quick Restore of an archived card into an over-WIP column also emits a warning toast.
+      await page.eval(`(() => { const s = document.querySelector('#f-archived'); s.value = 'show'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.waitFor(hasCard('WIP archived'));
+      await page.click(`${cardSel(cArch.id)} [data-fk="${cArch.id}:archive"]`);
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .count').textContent.includes('4/1')`);
+      await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (4/1)')`);
+      await page.eval(`(() => { const s = document.querySelector('#f-archived'); s.value = 'hide'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      // Moving a card via Alt+Right into a collapsed column restores focus to the collapsed column's toggle and announces it.
+      const cKb = cliJson('create', 'Collapsed target move', '--status', 'todo');
+      createdCards.push(cKb.id);
+      await page.waitFor(hasCard('Collapsed target move'));
+      await page.click('.col[data-col="in-progress"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="in-progress"]').classList.contains('collapsed')`)).toBe(true);
+      await page.focus(`${cardSel(cKb.id)} .card-title`);
+      await page.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', altKey:true, bubbles:true, cancelable:true}))`);
+      await page.waitFor(`document.activeElement === document.querySelector('.col[data-col="in-progress"] .col-toggle')`);
+      await page.waitFor(`document.querySelector('#live').textContent.includes('(column is collapsed)')`);
+      await page.click('.col[data-col="in-progress"] .col-toggle');
+      // Collapse board "done" and verify feature "done" starts expanded independently.
+      await page.click('.col[data-col="done"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="done"]').classList.contains('collapsed')`)).toBe(true);
+
+      // Mobile 390px: long column names keep select.move inside the card and tap targets >= 44px.
+      const longCfg = {
+        ...custom,
+        columns: custom.columns.map((col: Json) => col.id === 'in-progress'
+          ? { ...col, name: 'In progress with a very long configurable column name that should not overflow' } : col),
+      };
+      writeFileSync(boardPath, JSON.stringify(longCfg, null, 2) + '\n');
+      await page.goto(base + '/?config-cols-mobile#token=' + token);
+      await page.waitFor(`document.querySelector('.col[data-col="in-progress"] .name')?.textContent.includes('very long configurable')`);
+      await page.resize(390, 844, true);
+      await Bun.sleep(200);
+      const mobileFit = await page.eval<Json>(`(() => {
+        const card = document.querySelector(${JSON.stringify(cardSel(c1.id))});
+        const sel = card.querySelector('select.move');
+        const cr = card.getBoundingClientRect(), sr = sel.getBoundingClientRect();
+        const toggle = document.querySelector('.col[data-col="in-progress"] .col-toggle').getBoundingClientRect();
+        const addBtn = document.querySelector('.col[data-col="in-progress"] .col-head .btn').getBoundingClientRect();
+        return {
+          selectFits: sr.right <= cr.right + 1 && sr.left >= cr.left - 1,
+          noOverflow: document.documentElement.scrollWidth <= innerWidth,
+          toggleOk: toggle.width >= 44 && toggle.height >= 44,
+          addBtnOk: addBtn.width >= 44 && addBtn.height >= 44,
+        };
+      })()`);
+      expect(mobileFit).toEqual({ selectFits: true, noOverflow: true, toggleOk: true, addBtnOk: true });
+      await page.resize(1400, 900);
+      await page.goto(base + '/?config-cols-feat#token=' + token);
+      await page.waitFor(hasCard('WIP active 2'));
+      await page.click('.col[data-col="done"] .col-toggle');
+
+      // Features view: configurable collapsibility and soft WIP limits (archived excluded).
+      await page.click('#view-features');
+      await page.waitFor(`document.querySelector('.col[data-col="planned"].collapsible')`);
+      expect(await page.eval(`document.querySelector('.col[data-col="done"]').classList.contains('collapsed')`)).toBe(false);
+      expect(await page.eval(`getComputedStyle(document.querySelector('.col[data-col="active"] .col-toggle')).display`)).toBe('none');
+      expect(await page.eval(`getComputedStyle(document.querySelector('.col[data-col="planned"] .col-toggle')).display`)).not.toBe('none');
+      expect(await page.eval(`document.querySelector('.col[data-col="active"] .count').textContent`)).toContain('1/1');
+      expect(await page.eval(`document.querySelector('.col[data-col="active"]').classList.contains('over-wip')`)).toBe(false);
+      // Collapse planned feature column.
+      await page.click('.col[data-col="planned"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="planned"]').classList.contains('collapsed')`)).toBe(true);
+      await page.click('.col[data-col="planned"] .col-toggle');
+      // Move f2 into active to exceed feature WIP limit 1 -> succeeds with over-wip styling + toast.
+      await page.eval(`(() => { const s = document.querySelector(${JSON.stringify(cardSel(f2.id) + ' select')}); s.value = 'active'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.waitFor(`document.querySelector('.col[data-col="active"]').classList.contains('over-wip')`);
+      expect(await page.eval(`document.querySelector('.col[data-col="active"] .count').textContent`)).toContain('2/1');
+      await page.waitFor(`document.querySelector('.toast.warn')?.textContent.includes('over its WIP limit (2/1)')`);
+      // Move f2 via feature editor into collapsed "planned" column -> restores focus to toggle and announces it.
+      await page.click('.col[data-col="planned"] .col-toggle');
+      expect(await page.eval(`document.querySelector('.col[data-col="planned"]').classList.contains('collapsed')`)).toBe(true);
+      await page.click(`${cardSel(f2.id)} .card-title`);
+      await page.waitFor(`document.querySelector('#feature-editor').open`);
+      await page.eval(`(() => { const s = document.querySelector('#feature-status'); s.value = 'planned'; s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await page.click('#feature-form button[type="submit"]');
+      await page.waitFor(`!document.querySelector('#feature-editor').open`);
+      await page.waitFor(`document.activeElement === document.querySelector('.col[data-col="planned"] .col-toggle')`);
+      await page.waitFor(`document.querySelector('#live').textContent.includes('(column is collapsed)')`);
+      await page.click('.col[data-col="planned"] .col-toggle');
+    } finally {
+      for (const id of createdCards) rmSync(join(root, '.agentboard/items', id + '.json'), {force:true});
+      for (const id of createdFeatures) rmSync(join(root, '.agentboard/features', id + '.json'), {force:true});
+      writeFileSync(boardPath, origBoard);
+      await page.click('#view-board');
+      await page.goto(base + '/?after-config-cols#token=' + token);
+      await page.waitFor(`document.querySelector('#conn').dataset.state === 'ok'`);
+    }
+  });
+
   test('narrow layout: no horizontal overflow, controls reachable; desktop layout screenshot', async () => {
     await shot('04-desktop-final');
     await page.resize(390, 800, true);
@@ -2588,8 +2737,13 @@ describe.skipIf(!ready)('board.html (direct file mode)', () => {
     const card = run('create', 'Old card');
     // Rewrite the files the way version 1.1.0 wrote them (no fields), keeping the field definition out.
     const boardPath = join(proj, '.agentboard/board.json'), cardPath = join(proj, '.agentboard/items', card.id + '.json');
-    const strip = (path: string) => { const { fields: _f, dependencies: _d, ...rest } = JSON.parse(readFileSync(path, 'utf8')); writeFileSync(path, JSON.stringify({ ...rest, version: '1.1.0' }, null, 2) + '\n'); };
-    strip(boardPath); strip(cardPath);
+    const rawBoard = JSON.parse(readFileSync(boardPath, 'utf8'));
+    const { fields: _bf, ...boardRest } = rawBoard;
+    boardRest.columns = boardRest.columns.map(({ id, name }: Json) => ({ id, name }));
+    boardRest.featureColumns = boardRest.featureColumns.map(({ id, name }: Json) => ({ id, name }));
+    writeFileSync(boardPath, JSON.stringify({ ...boardRest, version: '1.1.0' }, null, 2) + '\n');
+    const { fields: _cf, dependencies: _cd, ...cardRest } = JSON.parse(readFileSync(cardPath, 'utf8'));
+    writeFileSync(cardPath, JSON.stringify({ ...cardRest, version: '1.1.0' }, null, 2) + '\n');
     const files: Record<string, string> = { 'board.json': readFileSync(boardPath, 'utf8'), [card.id + '.json']: readFileSync(cardPath, 'utf8') };
     // The CLI's upgrade of the same bytes is the reference.
     const reference = join(tmpRoot, 'direct-fields-ref'); cpSync(proj, reference, { recursive: true });
@@ -2600,9 +2754,53 @@ describe.skipIf(!ready)('board.html (direct file mode)', () => {
     await p.waitFor(`document.querySelector('#conn').dataset.state === 'ok'`);
     const read = `(async () => { const ab = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('proj')).getDirectoryHandle('.agentboard'); const items = await ab.getDirectoryHandle('items'); const out = {'board.json': await (await (await ab.getFileHandle('board.json')).getFile()).text()}; for await (const [n, h] of items.entries()) out[n] = await (await h.getFile()).text(); return out; })()`;
     const upgraded: Record<string, string> = await p.eval(read);
-    expect(JSON.parse(upgraded['board.json'])).toMatchObject({ version: '1.2.0', fields: [] });
+    expect(JSON.parse(upgraded['board.json'])).toMatchObject({ version: '1.3.0', fields: [] });
+    expect(upgraded['board.json']).toBe(readFileSync(join(reference, '.agentboard/board.json'), 'utf8'));
     expect(upgraded[card.id + '.json']).toContain('"fields": {}');
     expect(upgraded[card.id + '.json']).toBe(readFileSync(join(reference, '.agentboard/items', card.id + '.json'), 'utf8'));
+  });
+
+  test('configurable columns: direct mode accepts hand-edited 1.3.0 omitted defaults without rewriting board.json and upgrades non-canonical 1.2.0 to exact CLI bytes', async () => {
+    const handBoard = JSON.stringify({
+      version: '1.3.0',
+      name: 'hand',
+      columns: [
+        { id: 'backlog', name: 'Backlog' },
+        { id: 'doing', name: 'Doing', collapsible: true, wipLimit: 1 },
+      ],
+      featureColumns: [{ id: 'planned', name: 'Planned' }, { id: 'done', name: 'Done', collapsible: true }],
+      fields: [],
+    }, null, 2) + '\n';
+    const cardName = Object.keys(fixture).find(n => n !== 'board.json')!;
+    const card = { ...JSON.parse(fixture[cardName]), status: 'doing' };
+    const p = await chrome.newPage();
+    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: picker({ 'board.json': handBoard, [cardName]: JSON.stringify(card, null, 2) + '\n' }) });
+    await p.goto(base + '/'); await p.eval(`document.querySelector('.direct-box').open = true`); await p.click('#pick-folder');
+    await p.waitFor(`document.querySelector('.col[data-col="doing"] .count')?.textContent.includes('1/1')`, 10000);
+    expect(await p.eval(`getComputedStyle(document.querySelector('.col[data-col="backlog"] .col-toggle')).display`)).toBe('none');
+    expect(await p.eval(`getComputedStyle(document.querySelector('.col[data-col="doing"] .col-toggle')).display`)).not.toBe('none');
+    const diskBoard = await p.eval(`(async () => { const ab = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('proj')).getDirectoryHandle('.agentboard'); return (await (await ab.getFileHandle('board.json')).getFile()).text(); })()`);
+    expect(diskBoard).toBe(handBoard);
+
+    // Non-canonical key order (fields before name) in 1.2.0 upgrades to byte-identical CLI output.
+    const reordered120 = JSON.stringify({
+      fields: [],
+      featureColumns: [{ id: 'planned', name: 'Planned' }, { id: 'done', name: 'Done' }],
+      columns: [{ id: 'backlog', name: 'Backlog' }, { id: 'doing', name: 'Doing' }, { id: 'done', name: 'Done' }],
+      name: 'reordered',
+      version: '1.2.0',
+    }, null, 2) + '\n';
+    const refDir = join(tmpRoot, 'direct-reordered-120-ref');
+    mkdirSync(join(refDir, '.agentboard/items'), { recursive: true });
+    writeFileSync(join(refDir, '.agentboard/board.json'), reordered120);
+    writeFileSync(join(refDir, '.agentboard/items', cardName), JSON.stringify(card, null, 2) + '\n');
+    expect(Bun.spawnSync([...CLI!, '--root', refDir, 'list', '--all']).exitCode).toBe(0);
+    const p2 = await chrome.newPage();
+    await p2.send('Page.addScriptToEvaluateOnNewDocument', { source: picker({ 'board.json': reordered120, [cardName]: JSON.stringify(card, null, 2) + '\n' }) });
+    await p2.goto(base + '/'); await p2.eval(`document.querySelector('.direct-box').open = true`); await p2.click('#pick-folder');
+    await p2.waitFor(`document.querySelector('#conn').dataset.state === 'ok'`, 10000);
+    const upgradedBoard = await p2.eval(`(async () => { const ab = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('proj')).getDirectoryHandle('.agentboard'); return (await (await ab.getFileHandle('board.json')).getFile()).text(); })()`);
+    expect(upgradedBoard).toBe(readFileSync(join(refDir, '.agentboard/board.json'), 'utf8'));
   });
 
   test('custom fields: direct mode edits values and writes bytes the CLI accepts', async () => {

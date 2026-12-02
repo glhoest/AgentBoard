@@ -61,6 +61,13 @@ describe('parseArgs commands', () => {
     expect(ok('grill', 'AB-1').id).toBe('AB-1');
     expect(kind('grill', 'a', 'b')).toBe('error');
   });
+  test('validate: optional --file and --strict', () => {
+    expect(ok('validate')).toMatchObject({ cmd: 'validate', file: null, strict: false });
+    expect(ok('validate', '--file', 'candidate.json', '--strict')).toMatchObject({ cmd: 'validate', file: 'candidate.json', strict: true });
+    expect(ok('validate', '--file=b.json')).toMatchObject({ file: 'b.json', strict: false });
+    expect(kind('validate', '--strict=1')).toBe('error');
+    expect(kind('validate', 'extra')).toBe('error');
+  });
   test('-- ends options: a body may start with a dash', () => {
     expect(ok('ask', 'AB-1', '--', '-5 degrees?').body).toBe('-5 degrees?');
     expect(ok('comment', 'AB-1', '--author', 'a', '--', '--help')).toMatchObject({ body: '--help', author: 'a' });
