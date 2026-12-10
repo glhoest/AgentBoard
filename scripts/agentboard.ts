@@ -207,7 +207,7 @@ export function main(argv: string[], io: Io = consoleIo): number {
           break;
         }
         case 'progress-settings':
-          result = withLock(root, () => readProgressSettings(root));
+          result = readProgressSettings(root);
           break;
         case 'progress-settings-set':
           if (args.hash === null) throw new BoardError('Pass --hash with the current hash, or null for an absent file');
