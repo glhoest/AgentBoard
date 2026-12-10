@@ -3,6 +3,7 @@ import { mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlin
 import { dirname, join, resolve, basename } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { withLock } from './lock';
+import { readProgressSettings } from './progress-settings';
 import {
   BoardError, Conflict, FeatureSyncError, FIELD_TYPES, IssueSyncError, BOARD_KEYS, COLUMN_KEYS, ENTRY_ID_RE, ENTRY_KEYS, ENTRY_KINDS, FEATURE_ID_RE, FEATURE_KEYS, FEATURE_WRITABLE, ID_RE, ITEM_KEYS, LIMITS,
   PRIORITIES, SLUG_RE, TIMESTAMP_RE, WRITABLE,
@@ -549,6 +550,15 @@ export function removeField(root: string, id: string, force: boolean): { field: 
   return withLock(root, () => {
     const snap = snapshot(root);
     const field = findField(snap.config.fields, id);
+    let progressField: string | null;
+    try {
+      progressField = readProgressSettings(root).settings.field;
+    } catch (error) {
+      throw new BoardError(`Cannot remove field while progress settings are invalid; repair .agentboard/progress-settings.json first: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (progressField === id) {
+      throw new BoardError(`Field ${id} is the default progress field; clear or change it with progress-settings-set before removing the field`);
+    }
     const holders = snap.items.filter(item => hasValue(item.fields, id));
     if (holders.length && !force) {
       throw new BoardError(`${holders.length} card(s) hold a value for ${id}; repeat with --yes to delete the field and those values`);

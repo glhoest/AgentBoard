@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { getIssue } from './issues';
+import { readProgressSettings } from './progress-settings';
 import { boardPath, readJson, validate, validateBoard, validateFeature } from './store';
 import { FEATURE_ID_RE, ID_RE, type Board, type Column } from './types';
 import { NEEDS_GRILLING, upgrade, type FileKind } from './versions';
@@ -15,6 +16,8 @@ export type ValidationCode =
   | 'invalid_feature_file'
   | 'invalid_feature'
   | 'invalid_issue'
+  | 'invalid_progress_settings'
+  | 'invalid_progress_field'
   | 'column_in_use'
   | 'feature_column_in_use'
   | 'field_in_use'
@@ -251,6 +254,23 @@ export function validateBoardFiles(root: string, options: { file?: string | null
       message: error instanceof Error ? error.message : String(error),
     });
     return { valid: false, errors, warnings };
+  }
+
+  try {
+    const progressField = readProgressSettings(root).settings.field;
+    if (progressField !== null && !target.fields.some(field => field.id === progressField && field.type === 'number')) {
+      errors.push({
+        code: 'invalid_progress_field',
+        field: progressField,
+        message: `Default progress field "${progressField}" is missing or not numeric in the target board; clear or change it with progress-settings-set`,
+      });
+    }
+  } catch (error) {
+    errors.push({
+      code: 'invalid_progress_settings',
+      file: join(root, '.agentboard', 'progress-settings.json'),
+      message: `Cannot read progress settings: ${error instanceof Error ? error.message : String(error)}`,
+    });
   }
 
   if (isCandidate && existsSync(currentPath)) {

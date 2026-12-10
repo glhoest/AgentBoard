@@ -11,6 +11,8 @@ export type Command =
   | { cmd: 'create'; title: string; status: string | null; priority: Priority | null; assignee: string | null; description: string | null; label: string[] | null; criterion: string[] | null; feature: string | null; field: string[] | null }
   | { cmd: 'edit'; id: string; revision: number | null; title: string | null; status: string | null; priority: Priority | null; assignee: string | null; unassign: boolean; description: string | null; notes: string | null; labelsJson: string | null; criteriaJson: string | null; archive: boolean; unarchive: boolean; feature: string | null; clearFeature: boolean; field: string[] | null; clearField: string[] | null }
   | { cmd: 'fields' }
+  | { cmd: 'progress-settings' }
+  | { cmd: 'progress-settings-set'; field: string | null; clear: boolean; hash: string | null }
   | { cmd: 'graph-settings' }
   | { cmd: 'graph-settings-set'; settings: string; hash: string | null }
   | { cmd: 'field-add'; id: string; type: string | null; name: string | null }
@@ -19,8 +21,8 @@ export type Command =
   | { cmd: 'feature-create'; title: string; status: string | null; description: string | null }
   | { cmd: 'feature-edit'; id: string; revision: number | null; title: string | null; status: string | null; description: string | null; archive: boolean; unarchive: boolean }
   | { cmd: 'feature-move'; id: string; status: string; revision: number | null }
-  | { cmd: 'feature-show'; id: string }
-  | { cmd: 'features'; includeArchived: boolean }
+  | { cmd: 'feature-show'; id: string; progressField: string | null }
+  | { cmd: 'features'; includeArchived: boolean; progressField: string | null }
   | { cmd: 'move'; id: string; status: string; revision: number | null }
   | { cmd: 'claim'; id: string; assignee: string; revision: number | null }
   | { cmd: 'ask'; id: string; body: string; author: string | null; revision: number | null }
@@ -61,6 +63,8 @@ const specs: Record<string, [string, string][]> = {
   setup: [['path', 'pos']],
   list: [['all', 'bool'], ['status', 'str'], ['assignee', 'str'], ['feature', 'str'], ['field', 'append'], ['field-min', 'append'], ['field-max', 'append'], ['field-contains', 'append'], ['has-field', 'append'], ['no-field', 'append']],
   fields: [],
+  'progress-settings': [],
+  'progress-settings-set': [['field', 'str'], ['clear', 'bool'], ['hash', 'str']],
   'graph-settings': [],
   'graph-settings-set': [['settings', 'pos'], ['hash', 'str']],
   'field-add': [['id', 'pos'], ['type', 'str'], ['name', 'str']],
@@ -76,8 +80,8 @@ const specs: Record<string, [string, string][]> = {
   'feature-create': [['title', 'pos'], ['status', 'str'], ['description', 'str']],
   'feature-edit': [['id', 'pos'], ['revision', 'int'], ['title', 'str'], ['status', 'str'], ['description', 'str'], ['archive', 'bool'], ['unarchive', 'bool']],
   'feature-move': [['id', 'pos'], ['status', 'pos'], ['revision', 'int']],
-  'feature-show': [['id', 'pos']],
-  features: [['include-archived', 'bool']],
+  'feature-show': [['id', 'pos'], ['progress-field', 'str']],
+  features: [['include-archived', 'bool'], ['progress-field', 'str']],
   move: [['id', 'pos'], ['status', 'pos'], ['revision', 'int']],
   claim: [['id', 'pos'], ['assignee', 'pos'], ['revision', 'int']],
   ask: [['id', 'pos'], ['body', 'pos'], ['author', 'str'], ['revision', 'int']],
@@ -113,6 +117,8 @@ const summaries: Record<string, string> = {
   grill: 'Print a grilling brief for cards in Needs grilling',
   validate: 'Validate board configuration, cards, features and issues without modifying files',
   fields: 'List custom field definitions and how many cards use each',
+  'progress-settings': 'Read default feature progress field and its hash',
+  'progress-settings-set': 'Set or clear default feature progress field with --hash',
   'graph-settings': 'Read shared graph settings and their hash',
   'graph-settings-set': 'Save complete graph settings JSON with --hash (use null for an absent file)',
   'field-add': 'Define a custom field (text, number or boolean)',

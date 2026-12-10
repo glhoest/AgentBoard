@@ -14,6 +14,7 @@ import { BoardError, Conflict, type Changes, type Entry, type Item, type Feature
 import { NEEDS_GRILLING } from './lib/versions';
 import { readGraphSettings, saveGraphSettings } from './lib/graph-settings';
 import { validateBoardFiles } from './lib/validate';
+import { readProgressSettings, saveProgressSettings, numericField, weightedProgress } from './lib/progress-settings';
 
 export function formatJson(value: unknown, indent?: number): string {
   if (indent !== undefined) return JSON.stringify(value, null, indent);
@@ -205,6 +206,16 @@ export function main(argv: string[], io: Io = consoleIo): number {
           }));
           break;
         }
+        case 'progress-settings':
+          result = readProgressSettings(root);
+          break;
+        case 'progress-settings-set':
+          if (args.hash === null) throw new BoardError('Pass --hash with the current hash, or null for an absent file');
+          if ((args.field === null && !args.clear) || (args.field !== null && args.clear)) {
+            throw new BoardError('Pass exactly one of --field or --clear');
+          }
+          result = saveProgressSettings(root, args.clear ? null : args.field, args.hash === 'null' ? null : args.hash);
+          break;
         case 'graph-settings':
           result = withLock(root, () => readGraphSettings(root));
           break;
@@ -293,23 +304,35 @@ export function main(argv: string[], io: Io = consoleIo): number {
         case 'feature-move':
           result = store.updateFeature(root, args.id, args.revision, { status: args.status }, { warnings });
           break;
-        case 'feature-show': {
-          const snap = store.snapshot(root);
-          const feature = store.getFeature(root, args.id, snap.config);
-          const summary = store.featureSummary(feature, snap.items, snap.config.columns);
-          result = { ...feature, progress: summary.progress, counts: summary.counts,
-            cards: snap.items.filter(item => item.feature === feature.id).map(({ id, title, status, archived }) => ({ id, title, status, archived })) };
-          break;
-        }
+        case 'feature-show':
         case 'features': {
-          const snap = store.snapshot(root);
-          const available = new Set(snap.features.filter(feature => !feature.archived).map(feature => feature.id));
-          result = {
-            features: snap.features.filter(feature => args.includeArchived || !feature.archived)
-              .map(feature => store.featureSummary(feature, snap.items, snap.config.columns)),
-            dangling: snap.items.filter(item => !item.archived && item.feature !== null && !available.has(item.feature))
-              .map(item => item.id),
+          // Explicit selections bypass settings; an absent or cleared default needs no lock.
+          const defaultField = args.progressField === null ? readProgressSettings(root).settings.field : null;
+          const calculate = (field: string | null) => {
+            const snap = store.snapshot(root);
+            if (field !== null) numericField(snap.config.fields, field);
+            const summary = (feature: typeof snap.features[number]) => ({
+              ...store.featureSummary(feature, snap.items, snap.config.columns),
+              ...(field === null ? {} : { weightedProgress: weightedProgress(feature.id, snap.items, snap.config.columns, field) }),
+            });
+            if (args.cmd === 'feature-show') {
+              const feature = store.getFeature(root, args.id, snap.config);
+              const details = summary(feature);
+              return { ...feature, progress: details.progress, counts: details.counts,
+                ...(field === null ? {} : { weightedProgress: details.weightedProgress }),
+                cards: snap.items.filter(item => item.feature === feature.id).map(({ id, title, status, archived }) => ({ id, title, status, archived })) };
+            }
+            const available = new Set(snap.features.filter(feature => !feature.archived).map(feature => feature.id));
+            return {
+              features: snap.features.filter(feature => args.includeArchived || !feature.archived).map(summary),
+              dangling: snap.items.filter(item => !item.archived && item.feature !== null && !available.has(item.feature)).map(item => item.id),
+            };
           };
+          result = args.progressField !== null
+            ? calculate(args.progressField)
+            : defaultField === null
+              ? calculate(null)
+              : withLock(root, () => calculate(readProgressSettings(root).settings.field));
           break;
         }
         case 'move':
