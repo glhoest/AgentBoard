@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../../scripts/agentboard';
@@ -65,4 +65,22 @@ test('stale or malformed defaults fail visibly while explicit selections remain 
   writeFileSync(join(root, '.agentboard', 'progress-settings.json'), '{bad');
   expect(cli(root, 'features').code).toBe(1);
   expect(cli(root, 'features', '--progress-field', 'hours').code).toBe(0);
+});
+
+
+test('current-format progress reads do not need a writable lock without a default', () => {
+  const { root, feature } = project();
+  const lock = join(root, '.agentboard.lock');
+  rmSync(lock, { force: true });
+  mkdirSync(lock); // Opening the lock for writing now fails even for privileged test users.
+  expect(cli(root, 'features').code).toBe(0);
+  expect(cli(root, 'feature-show', feature.id).code).toBe(0);
+  expect(cli(root, 'features', '--progress-field', 'points').code).toBe(0);
+});
+
+test('floating point rounding does not falsely report all work complete', () => {
+  const { root, feature } = project();
+  store.create(root, { title: 'Done', status: 'done', feature: feature.id, fields: { points: 9007199254740991 } });
+  store.create(root, { title: 'Open', feature: feature.id, fields: { points: 0.1 } });
+  expect(cli(root, 'feature-show', feature.id, '--progress-field', 'points').json().weightedProgress.percentage).toBeNull();
 });

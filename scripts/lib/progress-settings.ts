@@ -9,7 +9,7 @@ import { BoardError, Conflict, SLUG_RE, type Column, type FieldDef, type Item } 
 type ProgressSettings = { version: '1.0.0'; field: string | null };
 const filePath = (root: string) => join(root, '.agentboard', 'progress-settings.json');
 
-/** Caller holds the board lock. Old installations ignore this separate optional file. */
+/** Reads one atomically written file. Old installations ignore this optional file. */
 export function readProgressSettings(root: string): { settings: ProgressSettings; hash: string | null } {
   const file = filePath(root);
   if (!existsSync(file)) return { settings: { version: '1.0.0', field: null }, hash: null };
@@ -41,15 +41,31 @@ export function saveProgressSettings(root: string, field: string | null, hash: s
 /** Incomplete or invalid weights cannot produce a meaningful percentage. */
 export function weightedProgress(featureId: string, items: Item[], columns: Column[], field: string) {
   let done = 0, total = 0, missing = 0, invalid = 0;
+  let hasDoneWeight = false, hasRemainingWeight = false;
   for (const item of items) {
     if (item.archived || item.feature !== featureId) continue;
-    if (!hasValue(item.fields, field)) { missing++; continue; }
+    if (!hasValue(item.fields, field)) {
+      missing++;
+      continue;
+    }
     const weight = item.fields[field];
-    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) { invalid++; continue; }
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) {
+      invalid++;
+      continue;
+    }
     total += weight;
-    if (item.status === columns[columns.length - 1].id) done += weight;
+    if (item.status === columns[columns.length - 1].id) {
+      done += weight;
+      if (weight > 0) hasDoneWeight = true;
+    } else if (weight > 0) {
+      hasRemainingWeight = true;
+    }
   }
   if (!Number.isFinite(total) || !Number.isFinite(done)) throw new BoardError('Progress weight total exceeds the supported number range');
-  return { field, done, total, missing, invalid,
-    percentage: missing || invalid || total === 0 ? null : (done / total) * 100 };
+  let percentage = missing || invalid || total === 0 ? null : (done / total) * 100;
+  // Floating-point rounding can otherwise claim 0% or 100% despite positive work on both sides.
+  if ((percentage === 100 && hasRemainingWeight) || (percentage === 0 && hasDoneWeight)) {
+    percentage = null;
+  }
+  return { field, done, total, missing, invalid, percentage };
 }

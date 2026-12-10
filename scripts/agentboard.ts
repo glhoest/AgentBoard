@@ -211,7 +211,9 @@ export function main(argv: string[], io: Io = consoleIo): number {
           break;
         case 'progress-settings-set':
           if (args.hash === null) throw new BoardError('Pass --hash with the current hash, or null for an absent file');
-          if ((args.field === null) === !args.clear) throw new BoardError('Pass exactly one of --field or --clear');
+          if ((args.field === null && !args.clear) || (args.field !== null && args.clear)) {
+            throw new BoardError('Pass exactly one of --field or --clear');
+          }
           result = saveProgressSettings(root, args.clear ? null : args.field, args.hash === 'null' ? null : args.hash);
           break;
         case 'graph-settings':
@@ -304,10 +306,10 @@ export function main(argv: string[], io: Io = consoleIo): number {
           break;
         case 'feature-show':
         case 'features': {
-          result = withLock(root, () => {
+          // Explicit selections bypass settings; an absent or cleared default needs no lock.
+          const defaultField = args.progressField === null ? readProgressSettings(root).settings.field : null;
+          const calculate = (field: string | null) => {
             const snap = store.snapshot(root);
-            // An explicit selection bypasses even a stale or malformed default.
-            const field = args.progressField ?? readProgressSettings(root).settings.field;
             if (field !== null) numericField(snap.config.fields, field);
             const summary = (feature: typeof snap.features[number]) => ({
               ...store.featureSummary(feature, snap.items, snap.config.columns),
@@ -325,7 +327,12 @@ export function main(argv: string[], io: Io = consoleIo): number {
               features: snap.features.filter(feature => args.includeArchived || !feature.archived).map(summary),
               dangling: snap.items.filter(item => !item.archived && item.feature !== null && !available.has(item.feature)).map(item => item.id),
             };
-          });
+          };
+          result = args.progressField !== null
+            ? calculate(args.progressField)
+            : defaultField === null
+              ? calculate(null)
+              : withLock(root, () => calculate(readProgressSettings(root).settings.field));
           break;
         }
         case 'move':
