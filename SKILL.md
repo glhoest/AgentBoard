@@ -33,7 +33,7 @@ Close duplicates, invalid reports, and non-defects with a reason and a duplicate
 
 ## Features
 
-Group related cards with `feature-create TITLE`, then link them with `create TITLE --feature FT-ID` or `edit CARD-ID --feature FT-ID`. Use `features` to inspect progress and dangling links, and `feature-show FT-ID` for linked cards. Feature status follows linked card changes; use `feature-move FT-ID STATUS` for a manual override until the next relevant card change. Clear a link with `edit CARD-ID --clear-feature`. Never delete features; use `feature-edit FT-ID --archive` instead.
+Group related cards with `feature-create TITLE`, then link them with `create TITLE --feature FT-ID` or `edit CARD-ID --feature FT-ID`. Use `features` to inspect progress and dangling links, and `feature-show FT-ID` for linked cards. Feature status follows linked card changes; use `feature-move FT-ID STATUS` for a manual override until the next relevant card change. Clear a link with `edit CARD-ID --clear-feature`. Never delete features; use `feature-edit FT-ID --archive` instead. For weighted CLI progress, pass `--progress-field ID` to `features` or `feature-show`; configure a project default with `progress-settings` and `progress-settings-set --field ID --hash HASH` (use `null` for an absent file). See README “Features” for incomplete weights and clearing the default.
 
 ## Dependencies
 

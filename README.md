@@ -128,8 +128,9 @@ Feature commands:
 - `feature-create TITLE [--status S] [--description D]`
 - `feature-edit ID [--revision N] [--title T] [--status S] [--description D] [--archive|--unarchive]`
 - `feature-move ID STATUS [--revision N]`
-- `feature-show ID` prints the feature with its progress, counts and linked cards.
-- `features [--include-archived]` prints `{features, dangling}`. Each feature summary has `id`, `title`, `status`, `archived`, `progress` and `counts`.
+- `feature-show ID [--progress-field ID]` prints the feature with its progress, counts and linked cards.
+- `features [--include-archived] [--progress-field ID]` prints `{features, dangling}`. Each feature summary has `id`, `title`, `status`, `archived`, `progress` and `counts`.
+- `progress-settings` reads the project default and hash. `progress-settings-set --field ID --hash HASH` sets it; `progress-settings-set --clear --hash HASH` clears it. Use the literal `null` hash when the file is absent. A stale hash fails instead of overwriting another change.
 
 Dependency commands (see [Dependencies](#dependencies)):
 
@@ -249,6 +250,10 @@ Features live in `.agentboard/features/FT-<12 uppercase hex>.json`. The director
 You can only link a card to an existing, non-archived feature. Clearing a link always works. Archiving a feature leaves its card links in place. `dangling` lists the IDs of non-archived cards whose feature is missing or archived, and those links stay readable.
 
 Progress counts the linked non-archived cards in the last card column, out of all linked non-archived cards. It also reports a count per card status. Linked cards set the feature status, as described in [Automatic feature status](#automatic-feature-status).
+
+For weighted CLI progress, define a numeric custom field and pass `--progress-field ID` to `features` or `feature-show`, or configure a project default with `progress-settings-set`. An explicit field overrides the default. The existing card-count `progress` and `counts` stay unchanged; selected output adds `weightedProgress` with `field`, `done`, `total`, `missing`, `invalid`, and `percentage`. Done and total are sums of valid non-negative weights of linked non-archived cards; done includes cards in the final column. Zero weights contribute zero. Missing values and negative weights are counted separately and excluded from sums; either makes the percentage `null`, as does a zero total. Otherwise percentage is `done / total * 100` without rounding. Invalid stored types and non-finite numbers are rejected by normal card validation. Overflowing sums fail rather than returning a misleading result.
+
+The optional `.agentboard/progress-settings.json` holds `{ "version": "1.0.0", "field": ID_OR_NULL }` and is shared in Git. Older installations and the web UI ignore it; the web UI retains card-count progress. If a configured field is removed or is no longer numeric, CLI progress commands fail until the default is cleared or changed; an explicit valid field still works. Invalid or unsupported settings fail visibly and are never overwritten automatically. Restore or repair that file before changing the default. Settings writes use the board lock and hash, but Git and direct filesystem edits do not share that lock.
 
 ### Threads
 
