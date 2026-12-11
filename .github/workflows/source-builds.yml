@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: source-build-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.sha }}
+  group: source-build-${{ github.event_name }}-${{ github.event.workflow_run.event || github.event_name }}-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -46,16 +46,21 @@ jobs:
             [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
             # The run's pull_requests array can be empty for forks. Resolve all
             # currently open matching heads from the canonical repository API.
-            gh api --paginate --slurp "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
-              --jq '[.[][] | select(.head.sha == "'"$HEAD_SHA"'" and .base.repo.full_name == "'"$GH_REPO"'" and .base.ref == "main") | .number] | .[]' > prs.txt
+            gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
+              --jq '.[] | select(.head.sha == "'"$HEAD_SHA"'" and .base.repo.full_name == "'"$GH_REPO"'" and .base.ref == "main") | .number' > prs.txt
             while IFS= read -r PR; do
               [[ "$PR" =~ ^[1-9][0-9]{0,9}$ ]]
-              git fetch --no-tags origin "refs/pull/$PR/head"
+              if ! git fetch --no-tags origin "refs/pull/$PR/head"; then
+                echo "::warning::Could not fetch PR #$PR; continuing with other PRs."
+                continue
+              fi
               if [[ "$(git rev-parse FETCH_HEAD)" != "$HEAD_SHA" ]]; then
                 echo "PR #$PR changed while resolving its head; skipping."
                 continue
               fi
-              bun .github/scripts/package-distribution.ts "$HEAD_SHA" "$PR" "builds/experiment-$PR-$HEAD_SHA"
+              if ! bun .github/scripts/package-distribution.ts "$HEAD_SHA" "$PR" "builds/experiment-$PR-$HEAD_SHA"; then
+                echo "::warning::Could not package PR #$PR; continuing with other PRs."
+              fi
             done < prs.txt
           else
             [[ "$BEFORE" =~ ^[a-f0-9]{40}$ ]]
