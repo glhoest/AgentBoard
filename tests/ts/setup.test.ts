@@ -26,6 +26,7 @@ test('setup vendors the skill, is idempotent, and works from the vendored copy',
       writeFileSync(join(repo, 'AGENTS.md'), '# Rules\nkeep me');
       writeFileSync(join(repo, 'CLAUDE.md'), '# Claude\n');
       writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+      writeFileSync(join(repo, '.gitattributes'), '*.json text eol=crlf');
       return repo;
     };
     const repo = makeRepo('bun-repo');
@@ -54,6 +55,11 @@ test('setup vendors the skill, is idempotent, and works from the vendored copy',
       expect(readFileSync(join(repo, path), 'utf8').split('<!-- agentboard:end -->').length - 1).toBe(1);
     }
     expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('node_modules/\n/.agentboard.lock\n');
+    expect(readFileSync(join(repo, '.gitattributes'), 'utf8')).toBe('*.json text eol=crlf\n/.agentboard/** text eol=lf\n');
+    expect(run(['git', 'init', repo]).exitCode).toBe(0);
+    const attrs = run(['git', '-C', repo, 'check-attr', 'eol', '--', '.agentboard/items/test.json']);
+    expect(attrs.exitCode).toBe(0);
+    expect(attrs.stdout.toString()).toContain('eol: lf');
     const list = run(['bun', vendoredCli, '--root', repo, '--json', 'list']);
     expect(list.exitCode).toBe(0);
     expect(list.stdout.toString().trim()).toBe('[]');

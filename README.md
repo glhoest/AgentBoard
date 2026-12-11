@@ -319,6 +319,8 @@ The CLI and bridge do the calculation under the board lock and validate every ne
 
 An interruption or a failed feature write can leave statuses inconsistent until the next card change that triggers a recalculation. The UI's direct mode uses the same calculation but cannot coordinate with other writers.
 
+Setup appends `/.agentboard/** text eol=lf` to the repository root `.gitattributes` to keep board files on LF checkouts. It preserves existing content; rerun setup after adding conflicting rules later in that file. Nested `.gitattributes` files can override the root rule.
+
 ## Concurrency
 
 The CLI and bridge coordinate writes with an OS lock on `.agentboard.lock`: a byte-range lock on Windows and `flock` on POSIX. The OS releases the lock if the process dies. Under the lock, the tools check any supplied revision and then atomically replace individual files.

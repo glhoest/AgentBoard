@@ -101,6 +101,16 @@ export function setup(target: string, skillDirectory: string) {
     put(ignore, Buffer.from(ignoreText + (ignoreText && !ignoreText.endsWith('\n') ? '\n' : '') + '/.agentboard.lock\n'));
   }
 
+  const attributes = join(root, '.gitattributes');
+  const attributesText = existsSync(attributes) ? readFileSync(attributes, 'utf8') : '';
+  const boardRule = '/.agentboard/** text eol=lf';
+  // Append last so it wins over earlier matching rules. Re-run setup after
+  // adding later attribute rules to restore the board's checkout behavior.
+  const attributeLines = attributesText.split(/\r?\n/).filter(line => line.trim() && !line.trimStart().startsWith('#'));
+  if (attributeLines.at(-1) !== boardRule) {
+    put(attributes, Buffer.from(attributesText + (attributesText && !attributesText.endsWith('\n') ? '\n' : '') + boardRule + '\n'));
+  }
+
   for (const name of ['AGENTS.md', 'CLAUDE.md']) {
     const path = join(root, name);
     if (name === 'CLAUDE.md' && !existsSync(path)) continue;
