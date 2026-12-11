@@ -3,25 +3,25 @@ name: Source builds
 on:
   push:
     branches: [main]
-  # Run the workflow from the trusted base. The PR head is fetched as Git objects only.
-  # PR files are read as Git objects only; no PR code runs in this privileged workflow.
+  # CI runs without secrets on PR code. This workflow uses only its GitHub
+  # metadata, never its artifacts or checked-out files.
   # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: source-build-${{ github.event_name }}-${{ github.event.pull_request.number || 0 }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: source-build-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
   package:
     if: >-
       github.repository == 'glhoest/AgentBoard' &&
-      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+      (github.event_name == 'push' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,23 +35,28 @@ jobs:
           bun-version: '1.4.0'
       - name: Package source snapshots
         env:
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
-            [[ "$PR" =~ ^[1-9][0-9]{0,9}$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
-            git fetch --no-tags origin "refs/pull/$PR/head"
-            if [[ "$(git rev-parse FETCH_HEAD)" != "$HEAD_SHA" ]]; then
-              if ! git fetch --no-tags origin "$HEAD_SHA"; then
-                echo 'GitHub no longer serves this PR head. The synchronize run packages the new head.'
-                exit 0
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+            # The run's pull_requests array can be empty for forks. Resolve all
+            # currently open matching heads from the canonical repository API.
+            gh api --paginate --slurp "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
+              --jq '[.[][] | select(.head.sha == "'"$HEAD_SHA"'" and .base.repo.full_name == "'"$GH_REPO"'" and .base.ref == "main") | .number] | .[]' > prs.txt
+            while IFS= read -r PR; do
+              [[ "$PR" =~ ^[1-9][0-9]{0,9}$ ]]
+              git fetch --no-tags origin "refs/pull/$PR/head"
+              if [[ "$(git rev-parse FETCH_HEAD)" != "$HEAD_SHA" ]]; then
+                echo "PR #$PR changed while resolving its head; skipping."
+                continue
               fi
-              [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]]
-            fi
-            bun .github/scripts/package-distribution.ts "$HEAD_SHA" "$PR" "builds/experiment-$PR-$HEAD_SHA"
+              bun .github/scripts/package-distribution.ts "$HEAD_SHA" "$PR" "builds/experiment-$PR-$HEAD_SHA"
+            done < prs.txt
           else
             [[ "$BEFORE" =~ ^[a-f0-9]{40}$ ]]
             commits="$GITHUB_SHA"
@@ -100,7 +105,7 @@ jobs:
               target="$sha"
               title="Beta · $sha"
               notes="Source snapshot of main commit $sha."
-            elif [[ "$tag" =~ ^experiment-([1-9][0-9]{0,9})-([a-f0-9]{40})$ && "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+            elif [[ "$tag" =~ ^experiment-([1-9][0-9]{0,9})-([a-f0-9]{40})$ && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
               pr="${BASH_REMATCH[1]}"
               sha="${BASH_REMATCH[2]}"
               target="$GITHUB_SHA"
