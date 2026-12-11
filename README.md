@@ -25,6 +25,8 @@ You can run setup more than once with the same result. It does the following:
 - excludes the runtime lock from Git;
 - adds a marked section to `AGENTS.md`, and to `CLAUDE.md` if that file exists and does not import `@AGENTS.md`.
 
+Setup appends `/.agentboard/** text eol=lf` to the repository root `.gitattributes` to keep board files on LF checkouts. It preserves existing content; rerun setup after adding conflicting rules later in that file. Existing CRLF blobs need renormalization (for example, `git add --renormalize .agentboard`) before future checkouts use LF. Files already checked out with CRLF remain unchanged until refreshed or edited; preserve local changes before refreshing them. Nested `.gitattributes` files can override the root rule.
+
 Development files stay in the source clone. Setup commits nothing.
 
 Then run these commands from your project:
@@ -318,8 +320,6 @@ The CLI and bridge do the calculation under the board lock and validate every ne
 5. Check each listed feature and move it by hand if needed, especially the previous feature after a relink.
 
 An interruption or a failed feature write can leave statuses inconsistent until the next card change that triggers a recalculation. The UI's direct mode uses the same calculation but cannot coordinate with other writers.
-
-Setup appends `/.agentboard/** text eol=lf` to the repository root `.gitattributes` to keep board files on LF checkouts. It preserves existing content; rerun setup after adding conflicting rules later in that file. Existing CRLF blobs need renormalization (for example, `git add --renormalize .agentboard`) before future checkouts use LF. Files already checked out with CRLF remain unchanged until refreshed or edited; preserve local changes before refreshing them. Nested `.gitattributes` files can override the root rule.
 
 ## Concurrency
 
