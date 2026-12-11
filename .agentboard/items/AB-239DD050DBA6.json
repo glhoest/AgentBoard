@@ -1,0 +1,70 @@
+{
+  "version": "1.3.0",
+  "id": "AB-239DD050DBA6",
+  "revision": 5,
+  "title": "Restore secure PR experiment builds under Actions event policy",
+  "status": "in-progress",
+  "priority": "medium",
+  "assignee": "codex",
+  "labels": [],
+  "description": "Assess the default pull_request_target policy and restore experiment distribution without privileged execution of PR code, retaining existing experiment behavior.",
+  "acceptanceCriteria": [
+    {
+      "text": "Use an event permitted by the default policy and preserve experiment builds for PR heads.",
+      "done": false
+    },
+    {
+      "text": "Trusted publishing never executes untrusted PR code or trusts unverified artifacts; retain least privilege.",
+      "done": false
+    },
+    {
+      "text": "Document and verify behavior, full tests and independent reviews.",
+      "done": false
+    }
+  ],
+  "notes": "",
+  "createdAt": "2026-12-11T00:48:06.420Z",
+  "updatedAt": "2026-12-11T00:53:20.696Z",
+  "archived": false,
+  "feature": null,
+  "thread": [
+    {
+      "id": "TH-49211BC002A2",
+      "kind": "comment",
+      "author": "codex",
+      "body": "Baseline origin/main 528ff6fdca65f680665c60322ce71960a48fbca1. Source builds uses trusted base packager to read PR Git objects, not execute PR code. Public repository has no explicit Actions policies; PR #16 source-build run 48586761863 ended startup_failure with zero jobs and no logs after the documented enforcement date. Causation is consistent with policy but not confirmed by insights. Four experiment prereleases exist; all 16 historical PRs are same-repository.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T00:48:28.139Z",
+      "updatedAt": "2026-12-11T00:48:28.139Z"
+    },
+    {
+      "id": "TH-FF5E726AF32F",
+      "kind": "comment",
+      "author": "codex",
+      "body": "A workflow_run replacement can use trusted main code and canonical PR API metadata, never PR artifacts, but waits for CI and can miss conflicting PRs, changed or absent CI, fork runs awaiting approval, and superseded heads. This cannot preserve the current trigger coverage and timing. Awaiting a decision on accepting those limitations before changing the workflow; no event-policy override has been made.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T00:48:51.720Z",
+      "updatedAt": "2026-12-11T00:48:51.720Z"
+    },
+    {
+      "id": "TH-621FE27F7DF2",
+      "kind": "comment",
+      "author": "codex",
+      "body": "User accepted documented workflow_run limitations. Implementation uses completed CI metadata to look up all current matching open PRs; packages canonical Git objects with trusted base tooling and does not download upstream artifacts.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T00:50:21.607Z",
+      "updatedAt": "2026-12-11T00:50:21.607Z"
+    },
+    {
+      "id": "TH-EBF3953C7862",
+      "kind": "comment",
+      "author": "codex",
+      "body": "Verification: bun test 342 pass, 0 fail including Chrome UI. Trusted packager produced both variants for PR 16; paginated GitHub API filter selected PR 16 from historical data. Sol standards/spec reviews found incompatible gh flags and batching/concurrency failures, fixed; Opus light re-review found no blockers or important findings. Live workflow_run requires the workflow on main; verify a subsequent PR after merge. No policy override.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T00:53:20.696Z",
+      "updatedAt": "2026-12-11T00:53:20.696Z"
+    }
+  ],
+  "fields": {},
+  "dependencies": []
+}
