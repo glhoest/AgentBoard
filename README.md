@@ -319,7 +319,7 @@ The CLI and bridge do the calculation under the board lock and validate every ne
 
 An interruption or a failed feature write can leave statuses inconsistent until the next card change that triggers a recalculation. The UI's direct mode uses the same calculation but cannot coordinate with other writers.
 
-Setup appends `/.agentboard/** text eol=lf` to the repository root `.gitattributes` to keep board files on LF checkouts. It preserves existing content; rerun setup after adding conflicting rules later in that file. Existing CRLF blobs need renormalization (for example, `git add --renormalize .agentboard`) before future checkouts use LF. Nested `.gitattributes` files can override the root rule.
+Setup appends `/.agentboard/** text eol=lf` to the repository root `.gitattributes` to keep board files on LF checkouts. It preserves existing content; rerun setup after adding conflicting rules later in that file. Existing CRLF blobs need renormalization (for example, `git add --renormalize .agentboard`) before future checkouts use LF. Files already checked out with CRLF remain unchanged until refreshed or edited; preserve local changes before refreshing them. Nested `.gitattributes` files can override the root rule.
 
 ## Concurrency
 
