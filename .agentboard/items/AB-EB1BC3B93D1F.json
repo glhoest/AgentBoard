@@ -1,7 +1,7 @@
 {
   "version": "1.3.0",
   "id": "AB-EB1BC3B93D1F",
-  "revision": 3,
+  "revision": 4,
   "title": "setup: pin LF line endings for .agentboard in target repos",
   "status": "in-progress",
   "priority": "medium",
@@ -23,10 +23,20 @@
   ],
   "notes": "",
   "createdAt": "2026-10-31T21:11:09.096Z",
-  "updatedAt": "2026-12-11T01:06:06.313Z",
+  "updatedAt": "2026-12-11T01:12:32.930Z",
   "archived": false,
   "feature": null,
-  "thread": [],
+  "thread": [
+    {
+      "id": "TH-0E76239CE036",
+      "kind": "comment",
+      "author": "codex",
+      "body": "Setup appends an LF rule while preserving existing attribute bytes; repeated setup is idempotent. Dogfooded in this repository and verified git check-attr. Full bun test: 342 pass, 0 fail including UI. Independent Sol reviews found byte preservation and existing-CRLF documentation gaps, fixed; Opus re-review found no blockers or important findings.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T01:12:32.930Z",
+      "updatedAt": "2026-12-11T01:12:32.930Z"
+    }
+  ],
   "fields": {},
   "dependencies": []
 }
