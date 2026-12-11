@@ -1,7 +1,7 @@
 {
   "version": "1.3.0",
   "id": "AB-239DD050DBA6",
-  "revision": 4,
+  "revision": 5,
   "title": "Restore secure PR experiment builds under Actions event policy",
   "status": "in-progress",
   "priority": "medium",
@@ -24,7 +24,7 @@
   ],
   "notes": "",
   "createdAt": "2026-12-11T00:48:06.420Z",
-  "updatedAt": "2026-12-11T00:50:21.607Z",
+  "updatedAt": "2026-12-11T00:53:20.696Z",
   "archived": false,
   "feature": null,
   "thread": [
@@ -54,6 +54,15 @@
       "replyTo": null,
       "createdAt": "2026-12-11T00:50:21.607Z",
       "updatedAt": "2026-12-11T00:50:21.607Z"
+    },
+    {
+      "id": "TH-EBF3953C7862",
+      "kind": "comment",
+      "author": "codex",
+      "body": "Verification: bun test 342 pass, 0 fail including Chrome UI. Trusted packager produced both variants for PR 16; paginated GitHub API filter selected PR 16 from historical data. Sol standards/spec reviews found incompatible gh flags and batching/concurrency failures, fixed; Opus light re-review found no blockers or important findings. Live workflow_run requires the workflow on main; verify a subsequent PR after merge. No policy override.",
+      "replyTo": null,
+      "createdAt": "2026-12-11T00:53:20.696Z",
+      "updatedAt": "2026-12-11T00:53:20.696Z"
     }
   ],
   "fields": {},
